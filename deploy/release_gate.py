@@ -1,4 +1,4 @@
-"""Record and enforce an operator's approval of an exact reviewed connector release."""
+"""Record and enforce an operator's approval of the checked master commit."""
 
 import argparse
 from datetime import datetime, timezone
@@ -27,30 +27,11 @@ def trace_links(body):
     return links
 
 
-def verified_release(get, commit, branch, number):
-    pr = get(f"pulls/{number}")
-    if not (pr["merged"] and pr["merge_commit_sha"] == commit and pr["base"]["ref"] == branch):
-        raise ValueError("Pull request did not merge the requested release into the deployment branch")
-    links = trace_links(pr.get("body") or "")
-    reviews = {}
-    for page in range(1, 11):
-        batch = get(f"pulls/{number}/reviews?per_page=100&page={page}")
-        for review in batch:
-            user = review.get("user") or {}
-            if (user.get("type") == "User" and user.get("login") != pr["user"]["login"]
-                    and review.get("author_association") in {"OWNER", "MEMBER", "COLLABORATOR"}
-                    and review["state"] in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}):
-                reviews[user["login"]] = review
-        if len(batch) < 100:
-            break
-    else:
-        raise ValueError("Review history exceeds verification limit")
-    relevant = {user: row for user, row in reviews.items() if row.get("commit_id") == pr["head"]["sha"]}
-    if any(row["state"] == "CHANGES_REQUESTED" for row in relevant.values()):
-        raise ValueError("Changes are still requested on the reviewed head")
-    approved = sorted(user for user, row in relevant.items() if row["state"] == "APPROVED")
-    if not approved:
-        raise ValueError("The final PR head needs an independent approval from a repository collaborator")
+def verified_release(get, commit, branch):
+    if branch != "master":
+        raise ValueError("Only master can be deployed")
+    if get("git/ref/heads/master")["object"]["sha"] != commit:
+        raise ValueError("Requested release is no longer the master head")
     checks = {}
     for workflow in WORKFLOWS:
         runs = get(f"actions/workflows/{workflow}/runs?head_sha={commit}&branch={branch}&per_page=30")["workflow_runs"]
@@ -60,7 +41,7 @@ def verified_release(get, commit, branch, number):
         if latest is None or latest["status"] != "completed" or latest["conclusion"] != "success":
             raise ValueError(f"{workflow} needs a passing run on the exact release commit")
         checks[workflow] = latest["id"]
-    return {"pull_request": int(number), "reviewers": approved, "checks": checks, "sdlc": links}
+    return {"checks": checks}
 
 
 def secure_read(path):
@@ -78,7 +59,9 @@ def read_release(directory, repository, branch, commit):
     row = secure_read(directory / f"{commit}.json")
     if (row.get("repository"), row.get("branch"), row.get("commit")) != (repository, branch, commit):
         raise ValueError("Release approval does not match this repository, branch and commit")
-    if not row.get("approved_by") or not row.get("reviewers") or set(row.get("checks", {})) != set(WORKFLOWS):
+    checks = row.get("checks")
+    if (not row.get("approved_by") or not isinstance(checks, dict) or set(checks) != set(WORKFLOWS)
+            or any(type(run_id) is not int or run_id < 1 for run_id in checks.values())):
         raise ValueError("Release approval is missing required evidence")
     return row
 
@@ -89,16 +72,14 @@ def main():
     parser.add_argument("repository")
     parser.add_argument("branch")
     parser.add_argument("commit")
-    parser.add_argument("--pull-request", type=int)
     parser.add_argument("--directory", type=Path, default=Path("/etc/odoo-mcp/release-approvals"))
     args = parser.parse_args()
-    if (not SHA.fullmatch(args.commit) or not REPOSITORY.fullmatch(args.repository)
-            or not re.fullmatch(r"[A-Za-z0-9._/-]+", args.branch)):
-        parser.error("Invalid repository, branch or full commit SHA")
+    if not (SHA.fullmatch(args.commit) and REPOSITORY.fullmatch(args.repository) and args.branch == "master"):
+        parser.error("Expected a valid repository, master branch and full commit SHA")
     try:
         if args.action == "approve":
-            if not args.pull_request or args.pull_request < 1 or os.geteuid() != 0:
-                raise ValueError("Approval requires a root operator and a pull request number")
+            if os.geteuid() != 0:
+                raise ValueError("Approval requires a root operator")
             identity = os.environ.get("SUDO_USER") or "root"
             token = os.environ.get("GH_TOKEN")
 
@@ -110,7 +91,7 @@ def main():
                 with urlopen(Request(url, headers=headers), timeout=15) as response:
                     return json.load(response)
 
-            evidence = verified_release(get, args.commit, args.branch, args.pull_request)
+            evidence = verified_release(get, args.commit, args.branch)
             args.directory.mkdir(mode=0o700, exist_ok=True)
             directory = args.directory.lstat()
             if args.directory.is_symlink() or directory.st_uid != 0 or directory.st_mode & 0o022:

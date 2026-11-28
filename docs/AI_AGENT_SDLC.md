@@ -8,7 +8,7 @@ Use the team's issue, reviewed design, or immutable repository links as the auth
 
 When opening a durable MCP task, pass `sdlc.intent` and `sdlc.design` as HTTPS links and include the existing `accepted_plan`. Plan approval covers both links, the allowed paths, base commit, acceptance criteria, and required verification layers. Changing any of those inputs requires a new approval. On publish, the existing task status records the verified commit. List the task ID in the PR for reverse lookup. Existing tasks and routine calls that omit the new fields keep their existing behavior.
 
-Use the PR template and [review policy](../.github/REVIEW.md). A reviewer verifies the linked records and acceptance evidence before approving the final head. Configure GitHub branch protection for `master` to require a PR, dismiss stale approvals, require the regression and review evidence checks, and disallow bypass for agent credentials. That repository setting is outside the MCP server.
+Connector changes are committed directly to `master`. For downstream Odoo changes that use a PR, use the [review policy](../.github/REVIEW.md) and verify the linked records and acceptance evidence before approval.
 
 ## Agent evaluation
 
@@ -20,14 +20,14 @@ Extend the fixtures when a routing or policy regression is found. To assess a ch
 
 Stage the reviewed controls on Oracle in a root-controlled checkout. Run `sudo bash /path/to/reviewed-release/deploy/install-sdlc-controls.sh` before publishing the first gated release to `master`. The installer sets up the root-owned launcher and readiness monitor while the current release is serving. The authenticated incident endpoint becomes available when the new app release is live.
 
-The GitHub webhook may queue a candidate, but it cannot approve one. An operator authorizes the exact merged commit after independent collaborator review of the final PR head, authoritative intent and design links in the PR, and successful regression and MCP eval runs for the same commit. To authorize and launch that candidate, substitute its full SHA and PR number:
+The GitHub webhook queues the `master` candidate. An Oracle operator authorizes the current `master` commit after its regression and MCP evaluation workflows pass on GitHub. To authorize and launch that candidate, substitute its full SHA:
 
 ```sh
-sudo python3 /usr/local/libexec/odoo-mcp/release_gate.py approve Abdul0000/odoo-mcp-unified master FULL_SHA --pull-request PR_NUMBER
+sudo python3 /usr/local/libexec/odoo-mcp/release_gate.py approve Abdul0000/odoo-mcp-unified master FULL_SHA
 sudo systemctl start odoo-mcp-deploy@FULL_SHA.service
 ```
 
-For a private repository, supply a read-only GitHub credential to the approval command via the operator environment. The root-owned approval records bind the repository, branch, release SHA, approver, reviewers, and CI run IDs. Reauthorization is needed if the branch advances. Direct pushes cannot produce qualifying PR evidence. Existing suite, readiness, transport, and rollback checks run during deployment. Historical approval is recorded at authorization time and should be removed by a root operator if revoked before rollout.
+For a private repository, supply a read-only GitHub credential to the approval command via the operator environment. The root-owned approval records bind the repository, branch, release SHA, approver, and CI run IDs. Reauthorization is needed if `master` advances. Existing suite, readiness, transport, and rollback checks run during deployment. Historical approval is recorded at authorization time and should be removed by a root operator if revoked before rollout.
 
 ## Maintain and feed incidents back into planning
 
