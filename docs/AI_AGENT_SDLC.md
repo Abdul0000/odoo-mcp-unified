@@ -12,15 +12,15 @@ Use the PR template and [review policy](../.github/REVIEW.md). A reviewer verifi
 
 ## Agent evaluation
 
-The live workflow runs on trusted `master` pushes, nightly, and on demand. Configure `OPENAI_API_KEY` and pin `ODOO_AGENT_EVAL_MODEL` in the GitHub `agent-evals` environment, restricted to `master`. It loads versioned prompts, selected skills, and current tool definitions, then scores the model's structured tool decisions on synthetic tasks. It discards the calls and reports pass rate and duration per case. A failure blocks approval of that release SHA when the release gate is active. This job evaluates a bounded set of decisions. The existing deterministic suite covers workflow execution and deployment separately.
+The chat host supplies the model for MCP calls. The required `agent-evals.yml` workflow runs scripted tool scenarios, checks multi-turn fixtures using the MCP tool catalog, and reports the local retrieval baseline. It runs for PRs targeting `master`, `master` pushes, nightly, and on demand, without provider credentials. A failure on the release SHA blocks Oracle approval when the release gate is active.
 
-Extend the fixtures when a model routing or policy regression is found. Use a mocked client for offline checks. Run `python -m tests.evals.live` with the same environment variables for a live run. Keep production data, credentials, and client repositories out of the eval fixtures.
+Extend the fixtures when a routing or policy regression is found. To assess a chat host's model decisions, use the synthetic prompts through that host's MCP connection. Keep production data, credentials, and client repositories out of the eval fixtures.
 
 ## Oracle release control
 
 Stage the reviewed controls on Oracle in a root-controlled checkout. Run `sudo bash /path/to/reviewed-release/deploy/install-sdlc-controls.sh` before publishing the first gated release to `master`. The installer sets up the root-owned launcher and readiness monitor while the current release is serving. The authenticated incident endpoint becomes available when the new app release is live.
 
-The GitHub webhook may queue a candidate, but it cannot approve one. An operator authorizes the exact merged commit after independent collaborator review of the final PR head, authoritative intent and design links in the PR, and successful regression and live eval runs for the same commit. To authorize and launch that candidate, substitute its full SHA and PR number:
+The GitHub webhook may queue a candidate, but it cannot approve one. An operator authorizes the exact merged commit after independent collaborator review of the final PR head, authoritative intent and design links in the PR, and successful regression and MCP eval runs for the same commit. To authorize and launch that candidate, substitute its full SHA and PR number:
 
 ```sh
 sudo python3 /usr/local/libexec/odoo-mcp/release_gate.py approve Abdul0000/odoo-mcp-unified master FULL_SHA --pull-request PR_NUMBER
@@ -45,7 +45,7 @@ If the readiness monitor opens an incident, use its ID in the triaged follow-up 
 
 ## Course-driven evaluation and evidence
 
-The live model job runs multi-turn synthetic scenarios for filtered reads, lost review replies, and rejected merge trees. Configure at least one complete provider pair in the `agent-evals` GitHub environment. Use `OPENAI_API_KEY` with `ODOO_AGENT_EVAL_MODEL`, or `ANTHROPIC_API_KEY` with `ODOO_AGENT_CLAUDE_EVAL_MODEL`. Configuring both runs both. The program grades tool actions and final deployment claims deterministically. Optional `ODOO_AGENT_OPENAI_JUDGE_MODEL` or `ODOO_AGENT_CLAUDE_JUDGE_MODEL` scores explanation quality separately. Models never dispatch these fixture calls to a live tool.
+The multi-turn synthetic scenarios cover filtered reads, lost review replies, and rejected merge trees. The program grades tool actions and final deployment claims deterministically. To compare providers directly on those fixtures, run `python -m tests.evals.workflow_live` locally with `OPENAI_API_KEY` and `ODOO_AGENT_EVAL_MODEL`, or `ANTHROPIC_API_KEY` and `ODOO_AGENT_CLAUDE_EVAL_MODEL`. Optional `ODOO_AGENT_OPENAI_JUDGE_MODEL` or `ODOO_AGENT_CLAUDE_JUDGE_MODEL` scores explanation quality separately. The optional provider comparison uses simulated tool results.
 
 Odoo code search combines exact symbols and relationships with locally computed BM25. Each result can include bounded snippets, line numbers, the addon version, checkout commit, and a working snapshot fingerprint. The fingerprint identifies working source when it differs from the checkout commit. Run `python -m tests.evals.retrieval` for the synthetic lexical baseline. Set `ODOO_AGENT_EVAL_EMBEDDING_MODEL` and an eval OpenAI key to compare semantic ranking and reciprocal rank fusion on the same synthetic corpus. No client source is sent for embeddings.
 

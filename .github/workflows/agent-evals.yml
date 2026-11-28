@@ -1,6 +1,8 @@
-name: Live agent evaluations
+name: MCP agent evaluations
 on:
   push:
+    branches: [master]
+  pull_request:
     branches: [master]
   workflow_dispatch:
   schedule:
@@ -11,10 +13,8 @@ permissions:
 
 jobs:
   evaluate:
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    environment: agent-evals
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,28 +23,24 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - run: pip install -r requirements.txt
-      - name: Score live model decisions
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          ODOO_AGENT_EVAL_MODEL: ${{ vars.ODOO_AGENT_EVAL_MODEL }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          ODOO_AGENT_CLAUDE_EVAL_MODEL: ${{ vars.ODOO_AGENT_CLAUDE_EVAL_MODEL }}
-          ODOO_AGENT_OPENAI_JUDGE_MODEL: ${{ vars.ODOO_AGENT_OPENAI_JUDGE_MODEL }}
-          ODOO_AGENT_EVAL_EMBEDDING_MODEL: ${{ vars.ODOO_AGENT_EVAL_EMBEDDING_MODEL }}
-          ODOO_AGENT_CLAUDE_JUDGE_MODEL: ${{ vars.ODOO_AGENT_CLAUDE_JUDGE_MODEL }}
+      - run: pip install -r requirements-dev.txt
+      - name: Evaluate scripted MCP tool scenarios
         run: |
           set -o pipefail
-          if [ -n "$OPENAI_API_KEY" ] && [ -n "$ODOO_AGENT_EVAL_MODEL" ]; then
-            python -m tests.evals.live | tee agent-evals.json
-          fi
-          python -m tests.evals.workflow_live | tee workflow-evals.json
-          python -m tests.evals.retrieval | tee retrieval-evals.json
+          python -m tests.evals.run | tee tool-evals.txt
+      - name: Verify tool calls, review recovery, and retrieval
+        run: >-
+          python -m pytest -o addopts='' -q --junitxml=mcp-evals.xml
+          tests/test_course_mcp_upgrades.py tests/test_odoo_query_domains.py
+          tests/test_odoosh_query_fallback.py tests/test_odoo_code_search_service.py
+          tests/test_task_review_service.py
+      - name: Report lexical retrieval baseline
+        run: python -m tests.evals.retrieval > retrieval-evals.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: agent-evals
           path: |
-            agent-evals.json
-            workflow-evals.json
+            tool-evals.txt
+            mcp-evals.xml
             retrieval-evals.json
