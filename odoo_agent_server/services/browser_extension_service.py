@@ -13,7 +13,7 @@ from uuid import uuid4
 from fastapi import HTTPException, WebSocket
 
 from ..config import settings
-from ..browser_extension_schemas import BrowserAction
+from ..browser_extension_schemas import BrowserAction, ScreenshotCompare
 from .client_admin_service import ClientAdminService
 from .client_settings_store import atomic_json, settings_lock
 from .approval_service import ApprovalService
@@ -176,6 +176,27 @@ class BrowserExtensionService:
             result['next_action'] = 'Inspect a fresh snapshot and existing business records; do not repeat an uncertain action.'
         return result
 
+    def compare(self, client_name, args):
+        from .visual_evidence_service import compare_screenshots
+
+        client = profile(client_name)[0]["client_name"]
+        captures = []
+        for command_id in (args.before_command_id, args.after_command_id):
+            if self.path("expired", command_id).exists():
+                raise HTTPException(410, "Browser screenshot history expired")
+            row = self.read(self.path("commands", command_id))
+            if row["client_name"] != client:
+                raise HTTPException(403, "Browser screenshot belongs to another client")
+            image = (row.get("result") or {}).get("image") or {}
+            if row["action"] != "screenshot" or row["status"] != "succeeded" or not image.get("data"):
+                raise HTTPException(409, "Comparison requires two successful screenshot receipts")
+            captures.append((row["device_id"], row["arguments"].get("tab_id"), image["data"]))
+        if captures[0][:2] != captures[1][:2]:
+            raise HTTPException(409, "Use screenshots from the same browser device and tab")
+        return {"status": "ok", "success_allowed": False, "evidence_scope": "browser_ui_only",
+                "before_command_id": args.before_command_id, "after_command_id": args.after_command_id,
+                **compare_screenshots(captures[0][2], captures[1][2], noise_threshold=args.noise_threshold)}
+
     def reserve(self, path, row):
         # Share the short filesystem transaction with retention. No await is
         # allowed while holding this lock: WebSocket delivery happens afterwards.
@@ -192,6 +213,9 @@ class BrowserExtensionService:
     async def dispatch(self, request):
         if request.action == 'status':
             return self.status(profile(request.client_name)[0]['client_name'])
+        if request.action == 'compare':
+            args = ScreenshotCompare.model_validate(request.arguments)
+            return await asyncio.to_thread(self.compare, request.client_name, args)
         if request.action == 'poll':
             if not request.command_id:
                 raise HTTPException(422, 'poll requires command_id')

@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class BrowserExtensionRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     client_name: str | None = None
-    action: Literal['status', 'poll', 'tabs', 'open', 'navigate', 'snapshot', 'click', 'fill', 'select', 'press', 'scroll', 'assert', 'screenshot'] = 'status'
+    action: Literal['status', 'poll', 'tabs', 'open', 'navigate', 'snapshot', 'click', 'fill', 'select', 'press', 'scroll', 'assert', 'screenshot', 'compare'] = 'status'
     device_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     command_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     request_id: str | None = Field(default=None, min_length=8, max_length=128, pattern=r'^[A-Za-z0-9_.:-]+$')
@@ -26,3 +26,10 @@ class BrowserAction(BaseModel):
     dy: int = Field(default=600, ge=-4000, le=4000)
     expected_text: str | None = Field(default=None, min_length=1, max_length=1000)
     expected_value: str | None = Field(default=None, max_length=1000)
+
+
+class ScreenshotCompare(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    before_command_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    after_command_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    noise_threshold: int = Field(default=16, ge=0, le=128)

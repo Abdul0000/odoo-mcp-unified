@@ -655,6 +655,8 @@ class OdooDebugReportReplay(BaseModel):
     company_id: int | None = Field(default=None, ge=1)
     required_text: list[str] = Field(default_factory=list, max_length=20)
     forbidden_text: list[str] = Field(default_factory=list, max_length=20)
+    page_text: dict[int, list[str]] = Field(default_factory=dict, max_length=8, description="Required exact fragments by 1-based page.")
+    capture_artifact: bool = Field(default=False, description="Allow a bounded PDF resource for staging or test review.")
     expected_pages_min: int | None = Field(default=None, ge=1, le=500)
     expected_pages_max: int | None = Field(default=None, ge=1, le=500)
     case_sensitive: bool = False
@@ -689,13 +691,20 @@ class OdooDebugReportReplay(BaseModel):
                 clean.append(fragment)
         return clean
 
+    @field_validator("page_text")
+    @classmethod
+    def report_page_checks_must_be_bounded(cls, values):
+        if any(page < 1 or page > 500 or not 1 <= len(fragments) <= 8 for page, fragments in values.items()):
+            raise ValueError("Use 1-8 text fragments per valid 1-based PDF page")
+        return {page: cls.report_text_checks_must_be_bounded(fragments) for page, fragments in values.items()}
+
     @model_validator(mode="after")
     def report_replay_must_be_read_only_and_discriminating(self):
         if self.report_xml_id is None and self.trigger is None:
             raise ValueError("report replay requires report_xml_id or an exact trigger method")
         if self.trigger is not None and self.trigger.commit:
             raise ValueError("report trigger must be read-only (commit=false)")
-        if not any((self.required_text, self.forbidden_text, self.expected_pages_min, self.expected_pages_max)):
+        if not any((self.required_text, self.forbidden_text, self.page_text, self.expected_pages_min, self.expected_pages_max)):
             raise ValueError("report replay requires a text or page-count assertion")
         if (
             self.expected_pages_min is not None

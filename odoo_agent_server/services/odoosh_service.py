@@ -1363,7 +1363,10 @@ a=pathlib.Path(p["addons"]); c["custom_addons_directory"]={"status":"ok" if a.is
         if not isinstance(record_ids, list) or not record_ids or len(record_ids) > 20 or any(not isinstance(value, int) or value <= 0 for value in record_ids):
             return OdooResult(status="failed", error="Report replay requires 1-20 positive record IDs.")
 
-        payload = {**replay, "correlation_id": correlation_id}
+        capture = bool(replay.get("capture_artifact"))
+        if capture and (not self.client or self.client.environment not in {"test", "staging"}):
+            return OdooResult(status="failed", error="Report artifact capture requires an explicit test or staging client.")
+        payload = {**replay, "correlation_id": correlation_id, "capture_limit": 192_000}
         payload_b64 = base64.b64encode(json.dumps(payload, ensure_ascii=False).encode("utf-8")).decode("ascii")
         safe_db = shlex.quote(self._db_name() or "")
         odoo_path = shlex.quote(self._odoo_path())
@@ -1411,19 +1414,23 @@ a=pathlib.Path(p["addons"]); c["custom_addons_directory"]={"status":"ok" if a.is
             "    except ImportError:\n"
             "        from PyPDF2 import PdfReader as reader_cls\n"
             "    reader = reader_cls(io.BytesIO(pdf))\n"
-            "    text = re.sub(r'\\s+', ' ', ' '.join((page.extract_text() or '') for page in reader.pages)).strip()\n"
-            "    candidate = text if payload.get('case_sensitive') else text.casefold()\n"
+            "    page_texts = [re.sub(r'\\s+', ' ', page.extract_text() or '').strip() for page in reader.pages]\n"
+            "    text = ' '.join(page_texts).strip()\n"
+            "    def present(fragment, source):\n"
+            "        if not payload.get('case_sensitive'):\n"
+            "            fragment, source = fragment.casefold(), source.casefold()\n"
+            "        return fragment in source\n"
             "    required = payload.get('required_text') or []\n"
             "    forbidden = payload.get('forbidden_text') or []\n"
-            "    def present(fragment):\n"
-            "        value = fragment if payload.get('case_sensitive') else fragment.casefold()\n"
-            "        return value in candidate\n"
-            "    required_checks = {value: present(value) for value in required}\n"
-            "    forbidden_checks = {value: not present(value) for value in forbidden}\n"
+            "    required_checks = {value: present(value, text) for value in required}\n"
+            "    forbidden_checks = {value: not present(value, text) for value in forbidden}\n"
             "    pages = len(reader.pages)\n"
             "    page_ok = (payload.get('expected_pages_min') is None or pages >= payload['expected_pages_min']) and (payload.get('expected_pages_max') is None or pages <= payload['expected_pages_max'])\n"
-            "    checks_passed = all(required_checks.values()) and all(forbidden_checks.values()) and page_ok\n"
-            "    data = {'status': 'ok', 'action_executed': True, 'committed': False, 'report_ref': report_ref, 'page_count': pages, 'pdf_bytes': len(pdf), 'pdf_sha256': hashlib.sha256(pdf).hexdigest(), 'required_text': required_checks, 'forbidden_text': forbidden_checks, 'page_count_ok': page_ok, 'artifact_assertion_passed': checks_passed}\n"
+            "    page_checks = {page: {value: int(page) <= pages and present(value, page_texts[int(page)-1]) for value in fragments} for page, fragments in (payload.get('page_text') or {}).items()}\n"
+            "    checks_passed = all(required_checks.values()) and all(forbidden_checks.values()) and page_ok and all(all(checks.values()) for checks in page_checks.values())\n"
+            "    data = {'status': 'ok', 'action_executed': True, 'committed': False, 'report_ref': report_ref, 'page_count': pages, 'pdf_bytes': len(pdf), 'pdf_sha256': hashlib.sha256(pdf).hexdigest(), 'required_text': required_checks, 'forbidden_text': forbidden_checks, 'page_count_ok': page_ok, 'page_text': page_checks, 'artifact_assertion_passed': checks_passed}\n"
+            "    if payload.get('capture_artifact') and len(pdf) <= payload['capture_limit']:\n"
+            "        data['pdf_capture'] = base64.b64encode(pdf).decode('ascii')\n"
             "except Exception as exc:\n"
             "    data = {'status': 'failed', 'action_executed': True, 'committed': False, 'artifact_assertion_passed': False, 'error': str(exc), 'traceback': traceback.format_exc()[-8000:]}\n"
             "finally:\n"
@@ -1431,14 +1438,24 @@ a=pathlib.Path(p["addons"]); c["custom_addons_directory"]={"status":"ok" if a.is
             "print(marker + json.dumps(data, ensure_ascii=False), flush=True)\n"
             "PY\n"
         )
-        result = self.run_shell(script, timeout_seconds=max(10, min(int(replay.get("timeout_seconds") or 180), 600)))
+        result = self.run_shell(script, timeout_seconds=max(10, min(int(replay.get("timeout_seconds") or 180), 600)),
+                                **({"output_limit_chars": 350_000 if capture else 80_000}
+                                   if capture or replay.get("page_text") else {}))
         payload_line = next((line[len(marker):] for line in reversed((result.stdout or "").splitlines()) if line.startswith(marker)), "")
         if not payload_line:
-            return OdooResult(status="failed", database=self._db_name(), error=(result.stderr or result.stdout or "Report replay returned no parseable result.")[-4000:])
+            return OdooResult(status="failed", database=self._db_name(), error="Report capture returned no parseable result." if capture else (result.stderr or result.stdout or "Report replay returned no parseable result.")[-4000:])
         try:
             parsed = json.loads(payload_line)
         except Exception as exc:
             return OdooResult(status="failed", database=self._db_name(), error=f"Could not parse report replay JSON: {exc}")
+        encoded = parsed.pop("pdf_capture", None)
+        if capture:
+            if encoded and result.exit_code == 0:
+                from .visual_evidence_service import store_pdf
+
+                parsed["report_artifact"] = store_pdf(self.client.name, encoded, expected_sha256=parsed["pdf_sha256"])
+            else:
+                parsed["artifact_capture_status"] = "unavailable_or_over_limit"
         begin_at = (result.stdout or "").find(begin_marker)
         result_at = (result.stdout or "").find(marker, max(begin_at, 0))
         action_output = (

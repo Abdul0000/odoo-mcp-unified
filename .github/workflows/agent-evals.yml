@@ -28,15 +28,23 @@ jobs:
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ODOO_AGENT_EVAL_MODEL: ${{ vars.ODOO_AGENT_EVAL_MODEL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ODOO_AGENT_CLAUDE_EVAL_MODEL: ${{ vars.ODOO_AGENT_CLAUDE_EVAL_MODEL }}
+          ODOO_AGENT_OPENAI_JUDGE_MODEL: ${{ vars.ODOO_AGENT_OPENAI_JUDGE_MODEL }}
+          ODOO_AGENT_EVAL_EMBEDDING_MODEL: ${{ vars.ODOO_AGENT_EVAL_EMBEDDING_MODEL }}
+          ODOO_AGENT_CLAUDE_JUDGE_MODEL: ${{ vars.ODOO_AGENT_CLAUDE_JUDGE_MODEL }}
         run: |
-          test -n "$OPENAI_API_KEY" && test -n "$ODOO_AGENT_EVAL_MODEL" || {
-            echo "::error::Configure OPENAI_API_KEY and ODOO_AGENT_EVAL_MODEL in the agent-evals environment"
-            exit 1
-          }
           set -o pipefail
-          python -m tests.evals.live | tee agent-evals.json
+          if [ -n "$OPENAI_API_KEY" ] && [ -n "$ODOO_AGENT_EVAL_MODEL" ]; then
+            python -m tests.evals.live | tee agent-evals.json
+          fi
+          python -m tests.evals.workflow_live | tee workflow-evals.json
+          python -m tests.evals.retrieval | tee retrieval-evals.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: agent-evals
-          path: agent-evals.json
+          path: |
+            agent-evals.json
+            workflow-evals.json
+            retrieval-evals.json

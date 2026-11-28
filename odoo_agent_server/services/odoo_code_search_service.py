@@ -7,6 +7,8 @@ module at a time; installed-source expansion remains owned by scope_advice.
 from __future__ import annotations
 
 import ast
+from collections import Counter
+import math
 import hashlib
 import json
 import re
@@ -20,7 +22,9 @@ from .source_snapshot_service import source_files
 from ..config import settings
 from .path_service import resolve_allowed_path
 from .coding_session_service import CodingSessionService
+from .client_settings_store import atomic_json
 from .module_path_service import is_ignored_source_path
+from .git_service import GitService
 
 
 _CODE_SUFFIXES = {".py", ".xml", ".js", ".scss", ".css", ".csv"}
@@ -59,6 +63,30 @@ def _append_unique(values: list[str], raw: Any, *, limit: int = 300) -> None:
         values.append(value)
 
 
+def _terms(text: str) -> list[str]:
+    return [term for term in _normal(text).split() if len(term) > 2 and term not in _STOP_WORDS]
+
+
+def _bm25(documents, clues):
+    query = set(_terms(" ".join(clues)))
+    bags = [Counter(doc.get("lexical_terms", {})) for doc in documents]
+    if not bags or not query:
+        return {}
+    lengths = [sum(bag.values()) for bag in bags]
+    average = max(1, sum(lengths) / len(bags))
+    common = Counter(term for bag in bags for term in query.intersection(bag))
+    scores = {}
+    for doc, bag, length in zip(documents, bags, lengths):
+        score = sum(
+            math.log1p((len(bags) - common[term] + 0.5) / (common[term] + 0.5))
+            * (bag[term] * 2.2) / (bag[term] + 1.2 * (0.25 + 0.75 * length / average))
+            for term in query.intersection(bag)
+        )
+        if score:
+            scores[doc["path"]] = score
+    return scores
+
+
 class OdooCodeSearchService:
     """Build and query a small relationship index for one custom addon."""
 
@@ -86,6 +114,13 @@ class OdooCodeSearchService:
         fingerprint = module_fingerprint or self._fingerprint(project, module)
         index, cached = self._load_or_build(project, module, fingerprint)
         ranked = self._rank(index.get("documents") or [], project, clues, task_type, max_results)
+        revision = None
+        if ranked and (project / ".git").exists():
+            head = GitService().head_sha(str(project), timeout_seconds=3)
+            if head.exit_code == 0:
+                revision = (head.stdout or "").strip()
+        for hit in ranked:
+            hit["evidence"] = self._evidence(project, module, hit, revision, fingerprint, index.get("addon_version"))
         top_score = float(ranked[0]["score"]) if ranked else 0.0
         second_score = float(ranked[1]["score"]) if len(ranked) > 1 else 0.0
         score_margin = max(0.0, top_score - second_score)
@@ -110,7 +145,7 @@ class OdooCodeSearchService:
             "indexed_files": len(index.get("documents") or []),
             "scanned_files": int(index.get("scanned_files") or 0),
             "strategy": "hybrid_ranked_module_index",
-            "channels": ["symbol_graph", "path_match", "label_value", "bounded_relationship_expansion"],
+            "channels": ["symbol_graph", "path_match", "label_value", "bm25", "bounded_relationship_expansion"],
             "index_truncated": bool(index.get("truncated")),
             "fallback_required": bool(index.get("truncated")) or resolution_status in {"not_found", "ambiguous"},
         }
@@ -155,14 +190,14 @@ class OdooCodeSearchService:
             try:
                 payload = json.loads(cache_file.read_text(encoding="utf-8") or "{}")
                 age = time.time() - float(payload.get("saved_at") or 0)
-                if payload.get("fingerprint") == fingerprint and age <= max(1, settings.repo_index_cache_seconds):
+                if payload.get("schema") == 2 and payload.get("fingerprint") == fingerprint and age <= max(1, settings.repo_index_cache_seconds):
                     return payload.get("index") or {}, True
             except Exception:
                 pass
         index = self._build_index(project, module)
         if settings.repo_index_enabled:
             cache_file.parent.mkdir(parents=True, exist_ok=True)
-            cache_file.write_text(json.dumps({"saved_at": time.time(), "fingerprint": fingerprint, "index": index}, ensure_ascii=False), encoding="utf-8")
+            atomic_json(cache_file, {"schema": 2, "saved_at": time.time(), "fingerprint": fingerprint, "index": index})
         return index, False
 
     def _build_index(self, project: Path, module: Path) -> dict[str, Any]:
@@ -190,8 +225,15 @@ class OdooCodeSearchService:
 
         documents = [self._parse_document(project, item) for item in entries]
 
+        manifest = next((item["text"] for item in entries if item["path"].parent == module
+                         and item["path"].name == "__manifest__.py"), "")
+        try:
+            addon_version = ast.literal_eval(manifest).get("version")
+        except (ValueError, SyntaxError, AttributeError):
+            addon_version = None
         return {
             "module": module.name,
+            "addon_version": addon_version if isinstance(addon_version, str) else None,
             "documents": documents,
             "scanned_files": len(entries),
             "truncated": truncated,
@@ -213,7 +255,29 @@ class OdooCodeSearchService:
             self._index_styles(text, doc)
         elif path.suffix == ".csv":
             self._index_csv(text, doc)
+        doc["lexical_terms"] = dict(Counter(_terms(text[:16000] + " " + doc["path"])).most_common(350))
         return doc
+
+    @staticmethod
+    def _evidence(project, module, hit, revision, fingerprint, addon_version):
+        path = (project / hit["path"]).resolve()
+        series = re.match(r"^(1[6-9]\.0)\.", addon_version or "")
+        evidence = {"addon": module.name, "addon_version": addon_version,
+                    "odoo_series": series[1] if series else None, "path": hit["path"],
+                    "checkout_commit": revision, "snapshot_fingerprint": fingerprint, "snippets": []}
+        if not hit["lines"] or not path.is_relative_to(module):
+            return evidence
+        try:
+            with path.open(encoding="utf-8") as stream:
+                lines = stream.read(500_000).splitlines()
+        except (OSError, UnicodeError):
+            return evidence
+        for line in hit["lines"][:2]:
+            start, end = max(1, line - 2), min(len(lines), line + 2)
+            if start <= end:
+                evidence["snippets"].append({"line_start": start, "line_end": end,
+                                            "text": "\n".join(lines[start - 1:end])[:800]})
+        return evidence
 
     @staticmethod
     def _symbol(doc: dict[str, Any], name: Any, kind: str, line: int) -> None:
@@ -355,6 +419,7 @@ class OdooCodeSearchService:
     def _rank(self, documents: list[dict[str, Any]], project: Path, clues: list[str], task_type: str, max_results: int) -> list[dict[str, Any]]:
         ranked: list[dict[str, Any]] = []
         clue_norms = [(clue, _normal(clue)) for clue in clues if _normal(clue)]
+        lexical = _bm25(documents, clues)
         for doc in documents:
             score = 0
             reasons: list[str] = []
@@ -390,6 +455,9 @@ class OdooCodeSearchService:
                 if norm in path_norm:
                     score += 18
                     _append_unique(reasons, f"path match: {clue}", limit=8)
+            if lexical.get(path, 0):
+                score += min(14, lexical[path] * 3)
+                _append_unique(reasons, "BM25 lexical evidence", limit=8)
             score += self._task_type_bonus(path, task_type)
             if score > 0:
                 ranked.append({"path": path, "score": score, "lines": sorted(lines), "reasons": reasons, "relations": doc.get("relations") or [], "symbols": symbols})
@@ -509,6 +577,10 @@ class OdooCodeSearchService:
                 found.append(line_no)
                 if len(found) >= 12:
                     break
+        if not found:
+            terms = set(_terms(" ".join(clues)))
+            hits = [(len(terms.intersection(_terms(line))), i) for i, line in enumerate(lines[:10000], 1)]
+            found = [i for count, i in sorted(hits, key=lambda pair: (-pair[0], pair[1]))[:4] if count]
         return found
 
     def _cache_file(self, project: Path, module: Path) -> Path:

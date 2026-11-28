@@ -244,5 +244,5 @@ def test_python_task_ranks_field_definition_before_xml_reference(tmp_path, monke
 
     assert result["matches"][0]["path"].endswith("models/billing/billing_ready.py")
     assert result["channels"] == [
-        "symbol_graph", "path_match", "label_value", "bounded_relationship_expansion"
+        "symbol_graph", "path_match", "label_value", "bm25", "bounded_relationship_expansion"
     ]

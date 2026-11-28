@@ -41,7 +41,7 @@ def dispatch_execution(name, args, *, service=None):
                 "recent_tasks": [{"workspace_id": row["id"], "client_name": row.get("client_name"),
                                   "branch": row.get("branch"), "last_known_phase": row.get("phase", row["status"]),
                                   "updated_at": row["updated_at"]} for row in svc.store.recent("workspace") if not row.get("qa_only")],
-                "agent_configured": bool(settings.agent_api_key and settings.agent_model),
+                "agent_configured": not settings.worker_model.missing,
                 "execution": "Docker; no network; task-only mount; bounded memory, runtime and logs"}
     if name == "execution.workspace_open":
         return svc.open(req, background=True)

@@ -77,7 +77,7 @@ def now():
 
 def scrub(value):
     text = str(value)
-    secrets = [settings.api_token, settings.github_token, settings.agent_api_key]
+    secrets = [settings.api_token, settings.github_token, settings.agent_api_key, settings.claude_agent_key]
     for client in get_odoo_clients():
         secrets.extend(client.get(k) for k in ("token", "odoo_password", "odoo_api_key", "odoosh_ssh_private_key_b64"))
     for secret in secrets:

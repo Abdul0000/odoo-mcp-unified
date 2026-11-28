@@ -119,7 +119,7 @@ def test_sdk_tools_use_shared_dispatch_and_preserve_error_and_continuation(monke
 def test_sdk_prompts_and_resources_are_readable_and_unknown_uris_cannot_read_files():
     with TestClient(app, base_url="http://localhost") as client:
         prompts = rpc(client, "prompts/list").json()["result"]["prompts"]
-        assert {p["name"] for p in prompts} == {"client_check_system_prompt", "mcp_system_prompt"}
+        assert {p["name"] for p in prompts} == {"client_check_system_prompt", "mcp_system_prompt", "odoo_task_triage", "odoo_task_verify"}
         resources = rpc(client, "resources/list").json()["result"]["resources"]
         assert len(resources) == 3
         for resource in resources:

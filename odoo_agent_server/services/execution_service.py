@@ -249,7 +249,7 @@ class ExecutionService:
 
     @staticmethod
     def public(record):
-        return {k: v for k, v in record.items() if k not in {"request", "source_path", "conversation", "pending_response"}}
+        return {k: v for k, v in record.items() if k not in {"request", "source_path", "conversation", "model_messages", "pending_response", "next_input"}}
 
     def status(self, workspace_id, *, detail="full"):
         if detail not in {"full", "progress"}:
@@ -1067,11 +1067,12 @@ class ExecutionService:
 
     def start_agent(self, request):
         self.workspace(request.workspace_id)
-        if not settings.agent_api_key or not settings.agent_model:
-            return {"status": "configuration_required", "success_allowed": False,
-                    "missing": [key for key, present in [("OPENAI_API_KEY", settings.agent_api_key), ("OPENAI_MODEL", settings.agent_model)] if not present],
-                    "message": "Configure the worker environment. ChatGPT can already use execution_files and execution_process_start directly."}
-        record, _ = self.store.create("agent", request.request_id, request.model_dump(), data={"turns": 0})
+        missing = settings.worker_model.missing
+        if missing:
+            return {"status": "configuration_required", "success_allowed": False, "missing": missing,
+                    "message": "Configure the worker model. MCP clients can use the execution tools directly."}
+        defaults = {"max_total_tokens"} if request.max_total_tokens == 150000 else set()
+        record, _ = self.store.create("agent", request.request_id, request.model_dump(exclude=defaults), data={"turns": 0})
         return self.agent_status(record["id"])
 
     def agent_status(self, task_id):

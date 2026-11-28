@@ -219,6 +219,7 @@ class ExecutionWorker:
 
     def agent_turn(self, record):
         from .execution_tools import AGENT_TOOL_NAMES, dispatch_execution, execution_function_tools
+        from .worker_model import BudgetExceeded, claude_followup, exchange, usage_totals
 
         task_id = record["id"]
         req = record["request"]
@@ -228,8 +229,19 @@ class ExecutionWorker:
         if record.get("turns", 0) >= req["max_turns"]:
             self.store.update(task_id, "agent", status="budget_exhausted", error="Maximum model turns reached; inspect changes and submit a new bounded task")
             return
-        if not settings.agent_api_key or not settings.agent_model:
-            self.store.update(task_id, "agent", status="configuration_required", error="Configure OPENAI_API_KEY and OPENAI_MODEL on the worker")
+        model = settings.worker_model
+        if model.missing:
+            self.store.update(task_id, "agent", status="configuration_required", error="Configure " + ", ".join(model.missing))
+            return
+        total_budget = req.get("max_total_tokens", 150000)
+        remaining = total_budget - record.get("total_tokens", 0)
+        if remaining < 256 or len(json.dumps(record.get("model_messages") or [])) > 1_000_000:
+            self.store.update(task_id, "agent", status="budget_exhausted", error="Task token or conversation budget exhausted")
+            return
+        if (record.get("model_provider") not in {None, model.provider}
+                or record.get("model_name") not in {None, model.model}
+                or (not record.get("model_provider") and record.get("previous_response_id") and model.provider != "openai")):
+            self.store.update(task_id, "agent", status="needs_review", error="Model configuration changed; inspect existing task evidence")
             return
         instructions = (
             "You are a coding worker. Work only in the supplied workspace_id. Read source before editing; "
@@ -241,31 +253,36 @@ class ExecutionWorker:
             "Never claim tests passed unless the corresponding process succeeded. "
             f"The fixed workspace_id is {req['workspace_id']}."
         )
-        body = {"model": settings.agent_model, "instructions": instructions,
-                "input": record.get("next_input") or [{"role": "user", "content": req["task"]}],
-                "tools": execution_function_tools(AGENT_TOOL_NAMES), "parallel_tool_calls": False,
-                "max_output_tokens": req["max_output_tokens"], "store": True}
-        if record.get("previous_response_id"):
-            body["previous_response_id"] = record["previous_response_id"]
+        started = time.monotonic()
         try:
             with httpx.Client(timeout=90) as client:
-                response = client.post(settings.agent_api_base.rstrip("/") + "/responses", json=body,
-                                       headers={"Authorization": "Bearer " + settings.agent_api_key})
-                response.raise_for_status()
-                result = response.json()
+                result, messages = exchange(client, model, record, instructions,
+                                            execution_function_tools(AGENT_TOOL_NAMES), remaining)
+        except BudgetExceeded:
+            self.store.update(task_id, "agent", status="budget_exhausted", error="Next model input exceeds the task token budget")
+            return
         except Exception as exc:
             self.store.update(task_id, "agent", status="failed", error=f"Model request failed ({type(exc).__name__}); check worker model configuration")
             return
         turns = record.get("turns", 0) + 1
         usage = result.get("usage") or {}
         used_tokens = record.get("total_tokens", 0) + int(usage.get("total_tokens", 0))
+        metrics = usage_totals(record.get("model_usage"), usage, round((time.monotonic() - started) * 1000))
+        accounting = {"turns": turns, "total_tokens": used_tokens, "model_usage": metrics,
+                      "model_provider": model.provider, "model_name": model.model}
+        if used_tokens > total_budget:
+            self.store.update(task_id, "agent", status="budget_exhausted", error="Model turn exceeded the task token budget", **accounting)
+            return
         if self.store.get(task_id, "agent").get("cancel_requested") or self.stopping:
             self.store.update(task_id, "agent", status="cancelled")
             return
         calls = [item for item in result.get("output", []) if item.get("type") == "function_call"]
         # Checkpoint receipt before any tool side effects. Restart during tool execution
         # becomes needs_review instead of replaying a possibly completed mutation.
-        self.store.update(task_id, "agent", pending_response=result, turns=turns, total_tokens=used_tokens)
+        if calls and result.get("status") != "completed":
+            self.store.update(task_id, "agent", status="incomplete", error="Incomplete model tool call", **accounting)
+            return
+        self.store.update(task_id, "agent", pending_response=result, **accounting)
         outputs = []
         for call in calls:
             if self.stopping or self.store.get(task_id, "agent").get("cancel_requested"):
@@ -294,7 +311,9 @@ class ExecutionWorker:
                 value = {"error": str(getattr(exc, "detail", type(exc).__name__))[:1000]}
             outputs.append({"type": "function_call_output", "call_id": call["call_id"], "output": json.dumps(value)})
         if calls:
-            self.store.update(task_id, "agent", status="queued", previous_response_id=result["id"], next_input=outputs, pending_response=None)
+            state = ({"model_messages": claude_followup(messages, outputs)} if messages is not None
+                     else {"previous_response_id": result["id"], "next_input": outputs})
+            self.store.update(task_id, "agent", status="queued", pending_response=None, **state)
         else:
             summary = "\n".join(part.get("text", "") for item in result.get("output", [])
                                 if item.get("type") == "message" for part in item.get("content", []) if part.get("type") == "output_text")

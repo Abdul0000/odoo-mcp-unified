@@ -358,6 +358,11 @@ def _ensure_provider_control_envelope(value: Any, *, is_error: bool = False) -> 
         out["state_class"] = "blocked"
         out["outcome"] = "blocked"
         out["success_allowed"] = False
+    from ..services.handoff_evidence import attach_evidence
+
+    evidence = attach_evidence(out)
+    if evidence:
+        out["evidence_summary"] = evidence
     return out
 
 
@@ -759,6 +764,7 @@ _PROVIDER_COMPACT_TOOL_DESCRIPTIONS = {
     'execution.process_poll': 'Read bounded command output and exit status.',
     'execution.process_input': 'Send bounded stdin; eof closes input.',
     'execution.process_cancel': 'Cancel command and its container.',
+    "browser.extension": "Use paired Chrome. Poll by command ID; compare two screenshot receipts.",
     "task.open": "Pin client/target. Use sdlc for approved intent/design links with an accepted_plan.",
     "task.run": "Run the next task step, including repository review handoff. Supply tool/arguments for edits.",
     "task.status": "Reconcile task proof read-only.",

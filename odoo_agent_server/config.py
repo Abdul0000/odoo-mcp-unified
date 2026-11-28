@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     agent_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
     agent_model: str | None = Field(default=None, alias="OPENAI_MODEL")
     agent_api_base: str = Field(default="https://api.openai.com/v1", alias="OPENAI_BASE_URL")
+    agent_provider: Literal["openai", "claude"] = Field(default="openai", alias="ODOO_AGENT_MODEL_PROVIDER")
+    claude_agent_key: str | None = Field(default=None, alias="ODOO_AGENT_CLAUDE_API_KEY")
+    claude_agent_model: str | None = Field(default=None, alias="ODOO_AGENT_CLAUDE_MODEL")
     screenshot_dir: str = Field(default="/tmp/odoo_agent_screenshots", alias="ODOO_AGENT_SCREENSHOT_DIR")
     cdp_url: str | None = Field(default=None, alias="ODOO_AGENT_CDP_URL")
 
@@ -243,6 +246,16 @@ class Settings(BaseSettings):
     @property
     def oauth_allowed_redirect_uris(self) -> list[str]:
         return [item.strip() for item in self.oauth_allowed_redirect_uris_raw.split(",") if item.strip()]
+
+    @property
+    def worker_model(self):
+        from .worker_model import WorkerModel
+
+        if self.agent_provider == "claude":
+            return WorkerModel("claude", self.claude_agent_model, self.claude_agent_key,
+                               "ODOO_AGENT_CLAUDE_API_KEY", "ODOO_AGENT_CLAUDE_MODEL", "https://api.anthropic.com/v1")
+        return WorkerModel("openai", self.agent_model, self.agent_api_key,
+                           "OPENAI_API_KEY", "OPENAI_MODEL", self.agent_api_base.rstrip("/"))
 
     @property
     def state_path(self) -> Path:

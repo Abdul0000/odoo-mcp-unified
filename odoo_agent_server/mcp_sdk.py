@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import asyncio
 import json
+import re
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
@@ -17,10 +18,10 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.transport_security import TransportSecurityMiddleware, TransportSecuritySettings
 from mcp.shared.exceptions import MCPError
 from mcp.types import (
-    CallToolRequestParams, CallToolResult, GetPromptRequestParams,
+    BlobResourceContents, CallToolRequestParams, CallToolResult, GetPromptRequestParams,
     GetPromptResult, ListPromptsResult, ListResourcesResult, ListResourceTemplatesResult, ListToolsResult,
     ElicitRequest, ElicitRequestFormParams, InputRequiredResult,
-    PaginatedRequestParams, Prompt, PromptMessage, ReadResourceRequestParams,
+    PaginatedRequestParams, Prompt, PromptArgument, PromptMessage, ReadResourceRequestParams,
     ReadResourceResult, Resource, TextContent, TextResourceContents, Tool,
 )
 from starlette.concurrency import run_in_threadpool
@@ -48,6 +49,10 @@ _PROMPTS = {
         "MCP Workflow Instructions", "Workflow instructions; validate the selected client before operations.",
         load_mcp_system_prompt,
     ),
+}
+_TASK_PROMPTS = {
+    "odoo_task_triage": "Inspect task evidence, identify the current blocker, and recommend the next authorized step.",
+    "odoo_task_verify": "Check the task evidence against its requested target. List verified checks and missing proof.",
 }
 _RESOURCES = {
     "odoo-mcp://instructions/client-check": "client_check_system_prompt",
@@ -178,10 +183,22 @@ async def _list_prompts(ctx: ServerRequestContext, params: PaginatedRequestParam
     return ListPromptsResult(prompts=[
         Prompt(name=name, title=title, description=description, arguments=[])
         for name, (title, description, _) in _PROMPTS.items()
-    ], ttl_ms=settings.mcp_cache_ttl_seconds * 1000, cache_scope="private")
+    ] + [Prompt(name=name, description=description,
+                arguments=[PromptArgument(name="task_id", description="Exact durable task ID.", required=True)])
+         for name, description in _TASK_PROMPTS.items()], ttl_ms=settings.mcp_cache_ttl_seconds * 1000, cache_scope="private")
 
 
 async def _get_prompt(ctx: ServerRequestContext, params: GetPromptRequestParams) -> GetPromptResult:
+    if params.name in _TASK_PROMPTS:
+        from .services.handoff_evidence import task_uri
+
+        arguments = params.arguments or {}
+        uri = task_uri(arguments.get("task_id"))
+        if not uri or set(arguments) != {"task_id"}:
+            raise _invalid("Provide exactly one valid task_id")
+        instruction = _TASK_PROMPTS[params.name]
+        return GetPromptResult(description=instruction, messages=[PromptMessage(role="user",
+            content=TextContent(type="text", text=f"{instruction} Read {uri}. Use task_resume for fresh reconciliation. Take no write actions."))])
     aliases = {"client_check": "client_check_system_prompt", "CLIENT_CHECK_SYSTEM_PROMPT": "client_check_system_prompt",
                "system_prompt": "mcp_system_prompt", "MCP_SYSTEM_PROMPT": "mcp_system_prompt"}
     prompt = _PROMPTS.get(aliases.get(params.name, params.name))
@@ -210,6 +227,23 @@ async def _list_resources(ctx: ServerRequestContext, params: PaginatedRequestPar
 
 
 async def _read_resource(ctx: ServerRequestContext, params: ReadResourceRequestParams) -> ReadResourceResult:
+    task_match = re.fullmatch(r"odoo-mcp://tasks/([a-f0-9]{32})/evidence", params.uri)
+    pdf_match = re.fullmatch(r"odoo-mcp://report-artifacts/([a-f0-9]{64})", params.uri)
+    if task_match or pdf_match:
+        from .services.handoff_evidence import read_task_evidence
+
+        try:
+            if task_match:
+                evidence = await run_in_threadpool(read_task_evidence, task_match[1])
+                contents = TextResourceContents(uri=params.uri, mime_type="application/json", text=json.dumps(evidence))
+            else:
+                from .services.visual_evidence_service import read_pdf
+
+                encoded = await run_in_threadpool(read_pdf, pdf_match[1])
+                contents = BlobResourceContents(uri=params.uri, mime_type="application/pdf", blob=encoded)
+        except HTTPException as exc:
+            raise MCPError(code=-32603, message=str(exc.detail)) from exc
+        return ReadResourceResult(contents=[contents], ttl_ms=0, cache_scope="private")
     if params.uri == _READINESS_URI:
         from .services.sdlc_incidents import readiness_incidents
 

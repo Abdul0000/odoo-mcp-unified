@@ -138,6 +138,7 @@ class ProcessInput(ProcessId):
 class AgentStart(WorkspaceId):
     task: str = Field(min_length=1, max_length=16000)
     request_id: str = Field(min_length=8, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
+    max_total_tokens: int = Field(default=150000, ge=1024, le=2000000)
     max_turns: int = Field(default=20, ge=1, le=50)
     max_output_tokens: int = Field(default=4000, ge=256, le=8000)
 
