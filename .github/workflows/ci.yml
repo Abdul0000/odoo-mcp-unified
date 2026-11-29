@@ -24,12 +24,18 @@ jobs:
       - name: Run POS integration tests in headless Chrome
         shell: bash
         run: |
-          profile="$(mktemp -d)"
+          profile="$(mktemp -d "${RUNNER_TEMP}/pos-chrome.XXXXXX")"
           google-chrome --headless --remote-debugging-address=127.0.0.1 \
             --remote-debugging-port=0 --user-data-dir="$profile" --no-first-run \
             --disable-background-networking about:blank >"$profile/chrome.log" 2>&1 &
           browser_pid=$!
-          trap 'kill "$browser_pid" 2>/dev/null || true; wait "$browser_pid" 2>/dev/null || true; rm -rf "$profile"' EXIT
+          cleanup_chrome() {
+            kill "$browser_pid" 2>/dev/null || true
+            wait "$browser_pid" 2>/dev/null || true
+            # Chrome helpers can still be exiting. The runner also clears RUNNER_TEMP.
+            rm -rf "$profile" || { sleep 1; rm -rf "$profile" || true; }
+          }
+          trap cleanup_chrome EXIT
           for attempt in {1..50}; do
             [[ -s "$profile/DevToolsActivePort" ]] && break
             sleep 0.2
