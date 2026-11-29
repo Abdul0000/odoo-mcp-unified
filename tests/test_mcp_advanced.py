@@ -95,19 +95,20 @@ def test_private_cache_ttls_refresh_with_configuration_and_profiles(monkeypatch)
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
 async def test_real_progress_tracks_phases_and_stops_after_rpc(http_server, monkeypatch, mode):
     late = threading.Event()
+    after_response = threading.Event()
+    delivered = {phase: threading.Event() for phase in ("inspecting", "verifying")}
 
     async def dispatch(name, args):
         progress = WorkflowProgressService()
         await asyncio.to_thread(progress.start, "progress-test", client_name=None, module_name="sample")
-        await asyncio.to_thread(progress.phase, "progress-test", "inspecting")
-        await asyncio.sleep(.15)
-        await asyncio.to_thread(progress.phase, "progress-test", "verifying")
-        await asyncio.sleep(.15)
+        for phase, received in delivered.items():
+            await asyncio.to_thread(progress.phase, "progress-test", phase)
+            assert await asyncio.to_thread(received.wait, 5), f"Missing progress notification for {phase}"
 
         async def background():
-            await asyncio.sleep(.2)
-            phase_event("late.background")
-            late.set()
+            if await asyncio.to_thread(after_response.wait, 5):
+                phase_event("late.background")
+                late.set()
 
         asyncio.create_task(background())
         return {"status": "ok"}
@@ -117,15 +118,18 @@ async def test_real_progress_tracks_phases_and_stops_after_rpc(http_server, monk
 
     async def show(value, total, message):
         updates.append((value, total, message))
+        if message in delivered:
+            delivered[message].set()
 
     async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {settings.api_token}"}) as http:
         async with Client(streamable_http_client(http_server, http_client=http), mode=mode) as client:
             result = await client.call_tool("connector_health", {}, progress_callback=show)
             assert not result.is_error
-            await asyncio.sleep(.1)
             count = len(updates)
-            await asyncio.sleep(.2)
-            assert late.is_set() and len(updates) == count
+            after_response.set()
+            assert await asyncio.to_thread(late.wait, 5)
+            await asyncio.sleep(.15)
+            assert len(updates) == count
     assert "inspecting" in [row[2] for row in updates]
     assert "verifying" in [row[2] for row in updates]
     assert all(a[0] < b[0] for a, b in zip(updates, updates[1:]))
