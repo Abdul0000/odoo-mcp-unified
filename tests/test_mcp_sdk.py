@@ -72,6 +72,12 @@ def test_standard_handshake_and_catalog_preserve_existing_tool_contract(path):
         }).json()["result"]["tools"]
         assert standard == compatibility
         assert response.headers.get("X-Request-ID")
+        standard_read = rpc(client, "tools/list", path=f"{path}?profile=read").json()["result"]["tools"]
+        compatibility_read = rpc(client, "tools/list", path=path, request_headers={
+            "Authorization": f"Bearer {settings.api_token}", "X-MCP-Profile": "read",
+        }).json()["result"]["tools"]
+        assert standard_read == compatibility_read
+        assert len(standard_read) < len(standard)
 
 
 @pytest.mark.parametrize("auth", ["bearer", "api_key", "oauth"])
@@ -213,10 +219,15 @@ async def test_concurrent_profiles_are_request_scoped(monkeypatch):
                 r = await client.post("/mcp", headers=headers(**{"X-MCP-Profile": profile, "Mcp-Method": "tools/list"}),
                                       json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": modern_meta()}})
                 return r.json()["result"]["tools"]
-            task, full, execution = await asyncio.gather(catalog("task"), catalog(""), catalog("execution"))
+            task, full, execution, read = await asyncio.gather(
+                catalog("task"), catalog(""), catalog("execution"), catalog("read"),
+            )
     assert {t["name"] for t in task} == {t["name"] for t in bridge._cached_tools_list("task")}
     assert len(task) < len(execution) < len(full)
     assert len(json.dumps(task)) < len(json.dumps(full)) / 2
+    assert len(read) < len(task)
+    assert {"odoo_search_read", "skills_list", "skills_read"} <= {t["name"] for t in read}
+    assert all(t["annotations"]["readOnlyHint"] for t in read if t["name"].startswith("odoo_"))
 
 
 @pytest.fixture

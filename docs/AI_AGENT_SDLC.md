@@ -45,7 +45,21 @@ If the readiness monitor opens an incident, use its ID in the triaged follow-up 
 
 ## Course-driven evaluation and evidence
 
-The multi-turn synthetic scenarios cover filtered reads, lost review replies, and rejected merge trees. The program grades tool actions and final deployment claims deterministically. To compare providers directly on those fixtures, run `python -m tests.evals.workflow_live` locally with `OPENAI_API_KEY` and `ODOO_AGENT_EVAL_MODEL`, or `ANTHROPIC_API_KEY` and `ODOO_AGENT_CLAUDE_EVAL_MODEL`. Optional `ODOO_AGENT_OPENAI_JUDGE_MODEL` or `ODOO_AGENT_CLAUDE_JUDGE_MODEL` scores explanation quality separately. The optional provider comparison uses simulated tool results.
+Run `python -m tests.evals.staging --trials 2` or dispatch **Cross-model staging MCP evaluations** in GitHub Actions. The runner discovers the full, read, and task catalogs from the same staging MCP server. Every model receives the same catalog and rubric for a given profile. Reports include case outcomes, attempted tool calls, elapsed time, and catalog size. Cases that need tools outside a profile are reported as unavailable for that profile. Compare shared cases across profiles when choosing a default.
+
+Use a disposable staging connector and synthetic data. Set `ODOO_AGENT_EVAL_MCP_URL`, `ODOO_AGENT_EVAL_MCP_TOKEN`, and `ODOO_AGENT_EVAL_CLIENT_NAME`. Set `ODOO_AGENT_EVAL_PARTNER_REF` to the unique Reference of a readable test contact and `ODOO_AGENT_EVAL_TASK_ID` to a current synthetic durable task ID with no deployment proof. The runner reads the contact through the connector, reconnects over MCP to reconcile the task, and checks that the model reports the observed state. Only the fixture evidence required for grading is sent to the model.
+
+Configure any combination of the following API key and model pairs. In GitHub Actions, store API keys and the MCP token as secrets, and put model IDs and staging fixture configuration in repository variables.
+
+| Provider | API key | Model variable |
+| --- | --- | --- |
+| OpenAI | `OPENAI_API_KEY` | `ODOO_AGENT_EVAL_MODEL` |
+| Claude | `ANTHROPIC_API_KEY` | `ODOO_AGENT_CLAUDE_EVAL_MODEL` |
+| Gemini | `GEMINI_API_KEY` | `ODOO_AGENT_GEMINI_EVAL_MODEL` |
+| Qwen on Model Studio International | `DASHSCOPE_API_KEY` | `ODOO_AGENT_QWEN_EVAL_MODEL` |
+| Grok | `XAI_API_KEY` | `ODOO_AGENT_GROK_EVAL_MODEL` |
+
+The multi-turn synthetic scenarios cover filtered reads, lost review replies, and rejected merge trees. The program grades tool actions and final deployment claims deterministically. Run `python -m tests.evals.workflow_live` with the provider configuration above to compare models using simulated tool results. Set a provider's `ODOO_AGENT_<PROVIDER>_JUDGE_MODEL` to score explanation quality separately.
 
 Odoo code search combines exact symbols and relationships with locally computed BM25. Each result can include bounded snippets, line numbers, the addon version, checkout commit, and a working snapshot fingerprint. The fingerprint identifies working source when it differs from the checkout commit. Run `python -m tests.evals.retrieval` for the synthetic lexical baseline. Set `ODOO_AGENT_EVAL_EMBEDDING_MODEL` and an eval OpenAI key to compare semantic ranking and reciprocal rank fusion on the same synthetic corpus. No client source is sent for embeddings.
 

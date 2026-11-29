@@ -1,0 +1,50 @@
+name: Cross-model staging MCP evaluations
+on:
+  workflow_dispatch:
+    inputs:
+      trials:
+        description: Trials per model, profile and scenario
+        type: choice
+        options: ['1', '2', '3']
+        default: '2'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Run the shared staging scenarios
+        env:
+          TRIALS: ${{ inputs.trials }}
+          ODOO_AGENT_EVAL_MCP_URL: ${{ vars.ODOO_AGENT_EVAL_MCP_URL }}
+          ODOO_AGENT_EVAL_MCP_TOKEN: ${{ secrets.ODOO_AGENT_EVAL_MCP_TOKEN }}
+          ODOO_AGENT_EVAL_CLIENT_NAME: ${{ vars.ODOO_AGENT_EVAL_CLIENT_NAME }}
+          ODOO_AGENT_EVAL_TASK_ID: ${{ vars.ODOO_AGENT_EVAL_TASK_ID }}
+          ODOO_AGENT_EVAL_PARTNER_REF: ${{ vars.ODOO_AGENT_EVAL_PARTNER_REF }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          ODOO_AGENT_EVAL_MODEL: ${{ vars.ODOO_AGENT_EVAL_MODEL }}
+          ODOO_AGENT_CLAUDE_EVAL_MODEL: ${{ vars.ODOO_AGENT_CLAUDE_EVAL_MODEL }}
+          ODOO_AGENT_GEMINI_EVAL_MODEL: ${{ vars.ODOO_AGENT_GEMINI_EVAL_MODEL }}
+          ODOO_AGENT_QWEN_EVAL_MODEL: ${{ vars.ODOO_AGENT_QWEN_EVAL_MODEL }}
+          ODOO_AGENT_GROK_EVAL_MODEL: ${{ vars.ODOO_AGENT_GROK_EVAL_MODEL }}
+        run: python -m tests.evals.staging --trials "$TRIALS" > staging-evals.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cross-model-staging-evals
+          path: staging-evals.json

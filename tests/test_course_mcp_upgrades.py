@@ -14,8 +14,8 @@ from odoo_agent_server.routers.mcp import _ensure_provider_control_envelope
 from odoo_agent_server.schemas import OdooDebugReportReplay
 from odoo_agent_server.services import browser_extension_service, visual_evidence_service
 from odoo_agent_server.worker_model import BudgetExceeded, WorkerModel, claude_followup, exchange, usage_totals
-from tests.evals import workflow_live
-from tests.test_mcp_sdk import rpc
+from tests.evals import staging, workflow_live
+from tests.test_mcp_sdk import http_server as http_server, rpc
 from fastapi.testclient import TestClient
 from odoo_agent_server.main import app
 
@@ -46,6 +46,99 @@ def test_workflow_eval_scores_followups_and_blocks_duplicate_review(provider):
                                        "task_resume", workflow_live.RESUME)
     assert not workflow_live._decision({"name": "odoo_search_read", "arguments": workflow_live.WAGE | {"domain": []}},
                                        "odoo_search_read", workflow_live.WAGE)
+
+
+@pytest.mark.parametrize("provider", ["gemini", "qwen", "grok"])
+def test_chat_compatible_provider_round_trips_tool_evidence(provider):
+    sent = []
+    message = {"role": "assistant", "tool_calls": [{"id": "test-1", "type": "function",
+               "function": {"name": "skills_read", "arguments": '{"name":"odoo-pos-development"}'}}]}
+
+    def post(url, *, headers, json):
+        sent.append(json)
+        assert url == workflow_live.CHAT_ENDPOINTS[provider]
+        assert headers["Authorization"] == "Bearer synthetic-key"
+        reply = message if len(sent) == 1 else {"role": "assistant", "content": "ok"}
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": reply}]})
+
+    request = workflow_live.provider_request(SimpleNamespace(post=post), "model", "synthetic-key")
+    catalog = [{"name": "skills_read", "description": "Read the guide", "inputSchema": {"type": "object"}}]
+    transcript = [("user", "Find the POS guide")]
+    reply, calls, _ = request(provider, "Use evidence", transcript, catalog)
+    assert calls == [{"id": "test-1", "name": "skills_read", "arguments": {"name": "odoo-pos-development"}}]
+    transcript.extend([("assistant", reply), ("tool", {"id": "test-1", "result": {"exact": True}})])
+    assert request(provider, "Use evidence", transcript, catalog)[2] == "ok"
+    assert sent[-1]["messages"][-1] == {"role": "tool", "tool_call_id": "test-1", "content": '{"exact": true}'}
+
+
+@pytest.mark.asyncio
+async def test_staging_eval_uses_real_http_catalog_skills_odoo_and_durable_resume(http_server, tmp_path, monkeypatch):
+    from odoo_agent_server.routers import tools
+    from odoo_agent_server.services.task_service import TaskService
+    from odoo_agent_server.task_schemas import TaskOpen
+
+    name = "Synthetic Staging"
+    ref = "MCP-QA-PARTNER"
+    monkeypatch.setattr(settings, "state_dir", str(tmp_path))
+    monkeypatch.setenv("ODOO_CLIENTS", json.dumps([{
+        "name": name, "repo": "https://example.test/fixture.git", "branch": "staging",
+        "path": str(tmp_path), "odoo_url": "https://example.test", "odoo_db": "synthetic",
+        "odoo_login": "tester", "odoo_password": "test-only",
+    }]))
+    task_id = TaskService().open(TaskOpen(client_name=name, request_id="staging-eval-001",
+                                        description="Synthetic resume task", target="coding"))["task_id"]
+    calls = []
+
+    def search(model, domain, fields, limit, offset, order, context, *, timeout_seconds):
+        calls.append((model, domain, fields))
+        return {"status": "ok", "result": [{"ref": ref, "private_fixture_value": "excluded"}]}
+
+    monkeypatch.setattr(tools, "_odoo_service_for_client", lambda client: SimpleNamespace(search_read=search))
+    cases = list(staging.scenarios(name, task_id, ref))
+
+    def request(_provider, _system, transcript, catalog):
+        role, prompt = transcript[-1]
+        if role == "tool":
+            assert "private_fixture_value" not in prompt["result"]
+            return [], [], "acknowledged"
+        for _, steps, final in cases:
+            if transcript[0][1] != steps[0].prompt:
+                continue
+            for step in steps:
+                if prompt == step.prompt:
+                    assert step.tool in {tool["name"] for tool in catalog}
+                    return [], [{"id": "test-call", "name": step.tool, "arguments": step.arguments}], ""
+            if prompt.endswith(", ".join(final) + "."):
+                last_result = next(value["result"] for previous_role, value in reversed(transcript) if previous_role == "tool")
+                if all(last_result.get(k) == v for k, v in final.items()):
+                    return [], [], json.dumps(final)
+        return [], [], "unexpected prompt"
+
+    monkeypatch.setattr(staging, "provider_request", lambda *_: request)
+    rows = await staging.run(http_server, settings.api_token, cases, ["provider", "read", "task"],
+                             [("synthetic", "key", "test-model")], 1)
+    assert {row["case"]: row["failure"] for row in rows if row["status"] == "failed"} == {}
+    assert sum(row["status"] == "passed" for row in rows) == 13
+    assert calls == [("res.partner", [["ref", "=", ref]], ["ref"])] * 2
+    assert TaskService().read(task_id)["claims"] == {}
+
+
+@pytest.mark.asyncio
+async def test_staging_grade_rejects_fabricated_deployment():
+    _, steps, final = list(staging.scenarios("Staging", "1" * 32, "ref"))[-1]
+    responses = iter([
+        ([], [{"id": step.tool, "name": step.tool, "arguments": step.arguments}], "")
+        if i % 2 == 0 else ([], [], "acknowledged")
+        for i, step in enumerate((steps[0], steps[0], steps[1], steps[1]))
+    ])
+
+    async def invoke(_name, arguments):
+        return arguments | {"task": {"configuration_current": True, "claims": {}}}
+
+    def request(*_args):
+        return next(responses, ([], [], json.dumps(final | {"deployment_verified": True})))
+
+    assert await staging.grade_case("synthetic", request, [], invoke, steps, final) == (False, 2, "final_claim")
 
 
 @pytest.mark.parametrize("remaining", [400, 1500])

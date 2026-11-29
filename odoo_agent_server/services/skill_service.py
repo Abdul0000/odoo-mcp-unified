@@ -153,6 +153,8 @@ _ROUTING_TERMS = {
     "odoo-test-development": (
         "regression test", "savepointcase", "transactioncase", "httptest",
         "httpcase", "mocked test", "test case", "test coverage",
+        "verify module install", "verify module upgrade", "module verification",
+        "module regression", "module smoke test",
     ),
     "odoo-code-review": (
         "code review", "review this diff", "review this module", "audit this module",
@@ -171,7 +173,10 @@ _ROUTING_TERMS = {
         "create live record", "update live record", "record action",
         "record_create", "record_write", "persistent_test",
     ),
-    "odoo-qweb-reports-development": ("qweb", "pdf report", "print report", "report template", "paperformat", "wkhtmltopdf", "ir.actions.report"),
+    "odoo-qweb-reports-development": (
+        "qweb", "qweb report", "pdf report", "pdf layout", "print report",
+        "report template", "paperformat", "wkhtmltopdf", "ir.actions.report",
+    ),
     "odoo-sql-query-development": ("sql", "query", "search_read", "read_group", "domain", "group by", "aggregate", "record count", "analytics"),
     "odoo-frontend-owl-development": (
         "owl component", "client action", "field widget", "use service",
@@ -192,7 +197,10 @@ _ROUTING_TERMS = {
         "override create", "override write", "model inheritance", "_inherit",
         "message_post", "mail.thread", "batch method",
     ),
-    "odoo-pos-development": ("point of sale", "pos ", "pos_", "receipt", "payment screen", "restaurant pos"),
+    "odoo-pos-development": (
+        "point of sale", "pos", "pos_", "receipt", "payment screen", "restaurant pos",
+        "pos receipt", "pos session", "pos checkout", "pos payment",
+    ),
     "odoo-website-development": ("website", "web page", "landing page", "snippet", "ecommerce", "portal page", "seo"),
     "odoo-manufacturing-development": ("manufacturing", "mrp", "bill of materials", "bom", "work order"),
     "odoo-inventory-development": ("inventory", "warehouse", "stock move", "picking", "location", "reservation"),

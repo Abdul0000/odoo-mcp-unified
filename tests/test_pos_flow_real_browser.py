@@ -1,17 +1,13 @@
 """Real (non-mocked) CDP integration test for CdpBrowserService.run_pos_flow.
 
-Most tests stub the browser service, which means the actual CDP browser
-automation code — selectors, click sequence, session persistence, screenshot
-capture, console/network accumulation — has never been exercised by CI.
-
 This test serves a tiny local fixture site that mimics the DOM shape of a
 real POS OWL flow (login -> config select -> new session -> product tile ->
 payment button -> payment method -> validate -> receipt) and points
 run_pos_flow's base_url at it, so the exact CDP calls in
 browser_cdp_service.py run for real.
 
-It is skipped automatically unless ODOO_AGENT_CDP_URL points at an already
-running browser that exposes the Chrome DevTools Protocol.
+CI provides a dedicated headless Chrome. Local runs skip these tests unless
+ODOO_AGENT_CDP_URL points at a running Chrome DevTools endpoint.
 """
 from __future__ import annotations
 
@@ -33,10 +29,21 @@ def _cdp_available() -> bool:
 @pytest.fixture(scope="module")
 def fake_pos_server():
     """Serve tests/fixtures/fake_pos_site on a background thread for the module's lifetime."""
-    handler = lambda *args, **kwargs: http.server.SimpleHTTPRequestHandler(
-        *args, directory=str(FIXTURE_DIR), **kwargs
-    )
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    class FixtureHandler(http.server.SimpleHTTPRequestHandler):
+        routes = {
+            "/web/login": "/login.html",
+            "/odoo/point-of-sale": "/pos_backend.html",
+            "/pos/ui": "/pos_ui.html",
+        }
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(FIXTURE_DIR), **kwargs)
+
+        def do_GET(self):
+            self.path = self.routes.get(self.path, self.path)
+            super().do_GET()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -56,15 +63,13 @@ def test_run_pos_flow_happy_path_real_browser(fake_pos_server):
     from odoo_agent_server.services.browser_cdp_service import CdpBrowserService
     from odoo_agent_server.schemas import PosFlowCheckRequest
 
-    # The fixture's login form redirects straight to pos_backend.html rather
-    # than requiring a real Odoo /web/login round trip, so base_url is enough
-    # for run_pos_flow's page.goto(base_url + "web/login") call to work.
     request = PosFlowCheckRequest(
         base_url=fake_pos_server,
         login="admin",
         password="admin",
         pos_config_name="Main Register",
         screenshot_prefix="test_pos_flow_happy",
+        timeout_seconds=15,
     )
 
     result = asyncio.run(CdpBrowserService().run_pos_flow(request))
@@ -91,18 +96,10 @@ def test_run_pos_flow_happy_path_real_browser(fake_pos_server):
 
 @pytest.mark.skipif(not _cdp_available(), reason="ODOO_AGENT_CDP_URL is not configured")
 def test_run_pos_flow_reports_failure_when_product_tile_missing(fake_pos_server):
-    """When the POS catalog fails to render (simulating a real OWL crash),
-    run_pos_flow must report click_product as failed with a clear error —
-    not raise, and not silently report 'ok'.
-    """
+    """A missing requested product fails after the working POS catalog loads."""
     from odoo_agent_server.services.browser_cdp_service import CdpBrowserService
     from odoo_agent_server.schemas import PosFlowCheckRequest
 
-    # Point pos_config_name so the flow lands on the SAME config click, but we
-    # can't redirect open_pos_session to pos_ui_broken.html without changing
-    # the fixture's own JS, so instead this test directly exercises the
-    # product-not-found branch by asking for a product name that will never
-    # exist in the fixture's DOM, on the working pos_ui.html page.
     request = PosFlowCheckRequest(
         base_url=fake_pos_server,
         login="admin",
@@ -110,10 +107,14 @@ def test_run_pos_flow_reports_failure_when_product_tile_missing(fake_pos_server)
         pos_config_name="Main Register",
         product_name="Nonexistent Product XYZ",
         screenshot_prefix="test_pos_flow_broken",
+        timeout_seconds=15,
     )
 
     result = asyncio.run(CdpBrowserService().run_pos_flow(request))
 
+    steps = {step.step: step.status for step in result.steps}
+    assert [steps[name] for name in ("login", "open_pos_backend", "open_pos_session")] == ["ok"] * 3
+    assert any("product catalog loaded" in message for message in result.console_all)
     click_product_step = next(s for s in result.steps if s.step == "click_product")
     assert click_product_step.status == "failed"
     assert click_product_step.error

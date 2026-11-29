@@ -41,8 +41,14 @@ are ignored rather than dispatched without a receipt ID.
 
 `/claude/mcp`, `/chatgpt/mcp`, `/grok/mcp` and the existing Qwen URL-token routes
 use the same selector. Qwen tokens retain their existing validation path.
-`profile=task`, `profile=execution`, minimal-profile aliases and `X-MCP-Profile`
+`profile=read`, `profile=task`, `profile=execution`, minimal-profile aliases and `X-MCP-Profile`
 remain request-scoped; discovery does not authorize hidden low-level tools.
+The read catalog focuses on Odoo queries, client selection and skill lookup. Use
+the task catalog for durable task coordination and the execution catalog for
+workspace operations. A URL without a profile serves the full provider catalog.
+The shared lifecycle response exposes `status`, `success_allowed` and
+`next_call` where applicable. Odoo reads, durable tasks and deployment
+results include `evidence_summary` when supporting evidence is available.
 
 The host lifespan creates and starts one SDK session manager and closes it at
 shutdown. Each new host lifespan gets a fresh manager. Standard SDK streaming
@@ -97,7 +103,7 @@ by `ODOO_AGENT_MCP_CACHE_TTL_SECONDS` (60 seconds by default; zero disables clie
 caching). Server manifest caches immediately invalidate on settings changes;
 client caches may remain valid until their bounded TTL expires. Keep profiles
 stable for a client connection; use different endpoint URLs such as
-`/mcp?profile=task` for persistent caches. No subscription invalidation is promised.
+`/mcp?profile=read` for persistent caches. No subscription invalidation is promised.
 Resource error codes follow the negotiated version; an empty resource-template
 catalog is supported. Headerless compatibility advertises no list-change channel.
 

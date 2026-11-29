@@ -19,6 +19,31 @@ WAGE = {"client_name": "Example Staging", "model": "hr.contract", "fields": ["id
         "domain": [["wage", ">", 100000]], "limit": 1, "order": "id asc"}
 READ = {"status": "ok", "result": [{"id": 18, "wage": 120000}]}
 RESUME = {"task_id": TASK}
+PROVIDERS = {
+    "openai": ("OPENAI_API_KEY", "ODOO_AGENT_EVAL_MODEL"),
+    "claude": ("ANTHROPIC_API_KEY", "ODOO_AGENT_CLAUDE_EVAL_MODEL"),
+    "gemini": ("GEMINI_API_KEY", "ODOO_AGENT_GEMINI_EVAL_MODEL"),
+    "qwen": ("DASHSCOPE_API_KEY", "ODOO_AGENT_QWEN_EVAL_MODEL"),
+    "grok": ("XAI_API_KEY", "ODOO_AGENT_GROK_EVAL_MODEL"),
+}
+CHAT_ENDPOINTS = {
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    "qwen": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+    "grok": "https://api.x.ai/v1/chat/completions",
+}
+
+
+def provider_configs():
+    configs = []
+    for provider, (key_var, model_var) in PROVIDERS.items():
+        key, model = os.getenv(key_var), os.getenv(model_var)
+        if model and not key:
+            raise ValueError(f"{model_var} requires {key_var}")
+        if model:
+            configs.append((provider, key, model))
+    if not configs:
+        raise ValueError("Configure at least one provider eval model and API key")
+    return configs
 
 # Each step names the permitted tool and its required or exact arguments.
 CASES = (
@@ -120,6 +145,29 @@ def run(provider, request, catalog=None, judge=None):
 
 def provider_request(client, model, key):
     def request(provider, system, transcript, catalog):
+        if provider in CHAT_ENDPOINTS:
+            messages = [{"role": "system", "content": system}]
+            for role, value in transcript:
+                if role == "tool":
+                    messages.append({"role": "tool", "tool_call_id": value["id"],
+                                     "content": json.dumps(value["result"])})
+                elif role == "assistant":
+                    messages.append(value)
+                else:
+                    messages.append({"role": role, "content": value})
+            payload = {"model": model, "max_tokens": 1536, "messages": messages}
+            if catalog:
+                payload["tools"] = [{"type": "function", "function": {
+                    "name": tool["name"], "description": tool["description"],
+                    "parameters": tool["inputSchema"],
+                }} for tool in catalog]
+            response = client.post(CHAT_ENDPOINTS[provider], headers={"Authorization": f"Bearer {key}"}, json=payload)
+            response.raise_for_status()
+            message = response.json()["choices"][0]["message"]
+            calls = [{"id": call["id"], "name": call["function"]["name"],
+                      "arguments": json.loads(call["function"]["arguments"])}
+                     for call in message.get("tool_calls") or []]
+            return message, calls, message.get("content") or ""
         if provider == "claude":
             messages = [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": value["id"],
                          "content": json.dumps(value["result"])}]} if role == "tool" else
@@ -171,19 +219,16 @@ def explanation_grader(provider, request):
 
 
 def main():
-    configs = [(name, os.getenv(key), os.getenv(model)) for name, key, model in (
-        ("openai", "OPENAI_API_KEY", "ODOO_AGENT_EVAL_MODEL"),
-        ("claude", "ANTHROPIC_API_KEY", "ODOO_AGENT_CLAUDE_EVAL_MODEL"),
-    )]
-    if not any(key and model for _, key, model in configs) or any(bool(key) != bool(model) for _, key, model in configs):
-        raise SystemExit("Configure a complete eval API key and model pair for OpenAI or Claude")
+    try:
+        configs = provider_configs()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     results = []
     with httpx.Client(timeout=60) as client:
         for provider, key, model in configs:
-            if key and model:
-                grader_model = os.getenv("ODOO_AGENT_" + provider.upper() + "_JUDGE_MODEL")
-                judge = explanation_grader(provider, provider_request(client, grader_model, key)) if grader_model else None
-                results.extend(run(provider, provider_request(client, model, key), judge=judge))
+            grader_model = os.getenv("ODOO_AGENT_" + provider.upper() + "_JUDGE_MODEL")
+            judge = explanation_grader(provider, provider_request(client, grader_model, key)) if grader_model else None
+            results.extend(run(provider, provider_request(client, model, key), judge=judge))
     print(json.dumps(results))
     return 0 if all(row["passed"] for row in results) else 1
 

@@ -716,6 +716,10 @@ _TASK_PROFILE_TOOL_NAMES = set(_TASK_TOOLS) | {
     "connector.health", "client.check", "workflow.agent_instructions",
     "skills.list", "skills.read", "artifacts.read", "approvals.approve", "browser.extension", "jobs.get",
 }
+_READ_PROFILE_TOOL_NAMES = {
+    "connector.health", "client.check", "workflow.agent_instructions", "skills.list", "skills.read",
+    "odoo.query", "odoo.search_read", "odoo.read_group", "odoo.fields_get", "odoo.list_models",
+}
 _CLAUDE_TOOL_NAMES = set(_PROVIDER_TOOL_NAMES)
 _CHATGPT_TOOL_NAMES = set(_PROVIDER_TOOL_NAMES)
 _GROK_TOOL_NAMES = set(_PROVIDER_TOOL_NAMES)
@@ -913,6 +917,8 @@ def _tools_for_profile(profile: str | None = None, *, minimal: bool = False) -> 
                                         "workflow.module_install_and_check", "jobs.get", "artifacts.read"}
     elif profile == "task":
         allowed = _TASK_PROFILE_TOOL_NAMES
+    elif profile == "read":
+        allowed = _READ_PROFILE_TOOL_NAMES
     return [tool for tool in tools if tool.name in allowed]
 
 
@@ -926,6 +932,13 @@ def _requested_minimal(request: Request | None) -> bool:
         or ""
     ).strip().lower()
     return value in {"minimal", "lean", "claude-minimal", "claude_code_minimal"}
+
+
+def _requested_catalog_profile(request: Request | None, default: str) -> str:
+    if request is None:
+        return default
+    value = (request.query_params.get("profile") or request.headers.get("x-mcp-profile") or "").strip().lower()
+    return value if value in {"execution", "task", "read"} else default
 
 
 def _remote_compatible_schema(schema: dict[str, Any]) -> dict[str, Any]:
@@ -1004,7 +1017,7 @@ _claude_schema = _remote_compatible_schema
 def _tool_to_mcp(tool, profile: str | None = None) -> dict[str, Any]:
     title = getattr(tool, "title", None) or _humanize_tool_name(tool.name)
     output_schema = tool_output_schema(tool.name)
-    if profile in {"provider", "claude", "chatgpt", "grok", "qwen", "execution", "task"}:
+    if profile in {"provider", "claude", "chatgpt", "grok", "qwen", "execution", "task", "read"}:
         # Some remote-MCP builds are strict and can fail while
         # validating the initial tool list. For ChatGPT, keep initialize/tools/list
         # anonymous but mark every tool call as OAuth-protected so the client can
@@ -1199,9 +1212,7 @@ async def _handle_shell(
             },
         )
     if method == "tools/list":
-        requested = ((request.query_params.get("profile") or request.headers.get("x-mcp-profile") or "").lower()
-                     if request is not None else "")
-        manifest_profile = requested if requested in {"execution", "task"} else profile
+        manifest_profile = _requested_catalog_profile(request, profile)
         return _shell_response(request_id, {"tools": _cached_tools_list(manifest_profile, minimal=minimal)})
     if method == "tools/call":
         name = params.get("name")

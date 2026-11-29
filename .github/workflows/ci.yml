@@ -16,8 +16,26 @@ jobs:
         with:
           node-version: '20'
       - run: pip install -r requirements-dev.txt
+      - name: Audit locked dependencies
+        run: pipx run pip-audit --disable-pip --no-deps -r requirements-dev.txt
       - run: ruff check .
       - run: python -m pytest -o addopts='' --durations=20 -q
       - run: node tests/browser_extension.test.mjs
+      - name: Run POS integration tests in headless Chrome
+        shell: bash
+        run: |
+          profile="$(mktemp -d)"
+          google-chrome --headless --remote-debugging-address=127.0.0.1 \
+            --remote-debugging-port=0 --user-data-dir="$profile" --no-first-run \
+            --disable-background-networking about:blank >"$profile/chrome.log" 2>&1 &
+          browser_pid=$!
+          trap 'kill "$browser_pid" 2>/dev/null || true; wait "$browser_pid" 2>/dev/null || true; rm -rf "$profile"' EXIT
+          for attempt in {1..50}; do
+            [[ -s "$profile/DevToolsActivePort" ]] && break
+            sleep 0.2
+          done
+          if [[ ! -s "$profile/DevToolsActivePort" ]]; then cat "$profile/chrome.log"; exit 1; fi
+          export ODOO_AGENT_CDP_URL="http://127.0.0.1:$(head -1 "$profile/DevToolsActivePort")"
+          python -m pytest -o addopts='' -q tests/test_pos_flow_real_browser.py
       - run: python -m tests.benchmarks.run --samples 20 --history 450
       - run: python -m tests.benchmarks.orchestration --tasks 4 --workers 2

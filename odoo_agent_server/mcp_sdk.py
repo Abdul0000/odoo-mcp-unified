@@ -73,12 +73,7 @@ def _no_cursor(params: PaginatedRequestParams | None) -> None:
 
 def _profile(ctx: ServerRequestContext) -> tuple[str, bool]:
     request = ctx.request
-    requested = (
-        (request.query_params.get("profile") or request.headers.get("x-mcp-profile") or "").strip().lower()
-        if request is not None else ""
-    )
-    return (requested if requested in {"task", "execution"} else "provider",
-            bridge._requested_minimal(request))
+    return bridge._requested_catalog_profile(request, "provider"), bridge._requested_minimal(request)
 
 
 async def _list_tools(ctx: ServerRequestContext, params: PaginatedRequestParams | None) -> ListToolsResult:

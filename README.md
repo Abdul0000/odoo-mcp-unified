@@ -149,6 +149,10 @@ Read-only discovery and queries remain approval-free. When approval mode is enab
 
 ## Install locally
 
+The requirements files lock the Python 3.12 dependencies used by CI and the
+deployment images. Edit the corresponding `.in` file and run the `uv pip compile`
+commands recorded at the top of each lock file when updating dependencies.
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\Activate.ps1
