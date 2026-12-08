@@ -27,11 +27,13 @@ target model/view, exact parent source, and directly competing inheriting views.
 
 ## 2. VERSION CONTRACT
 
-- Odoo 16 commonly uses `tree`, `attrs`, and `states`.
-- Odoo 17 uses direct modifier expressions such as `invisible`, `readonly`, and
-  `required`; do not introduce legacy `attrs` or `states`.
-- Odoo 18-19 uses `list` architecture/view-mode terminology where confirmed by
-  installed source; do not copy Odoo 16/17 `tree` examples mechanically.
+- Odoo 16-17 use `<tree>` for list views and `tree` in the action's view modes.
+  Odoo 18-19 use `<list>` and `list`. Update inherited root selectors and
+  inline relational subviews when porting between those versions.
+- Odoo 16 supports `attrs` and `states`. Odoo 17-19 use direct expressions for
+  `invisible`, `readonly`, and `required`. Include each field used by a
+  modifier in its view, hidden if needed. Inside a relational subview, use
+  `parent` to reference fields on its containing record.
 - Verify widgets, JS/OWL imports, registries, services, asset bundles, and
   modifier syntax against the exact installed version.
 - Do not change an existing addon's manifest version as part of a view patch.
@@ -53,6 +55,10 @@ Prefer stable semantic selectors:
 - Reject broad selectors such as `//div` and fragile positional selectors such
   as `group[1]`, `div[2]`, or `last()`.
 - Evaluate the XPath at the exact depth/priority stage where the view applies.
+- The lowest matching priority selects the default view for a model and type.
+  Extension views are applied depth-first, with priority ordering siblings.
+  Use `mode=primary` for a derived base view when a different model needs to
+  resolve the inherited architecture as its own.
 - Normally require exactly one match; block zero or unexpected multiple matches.
 - Check whether earlier views move/remove the target and later views override,
   hide, duplicate, or replace the result.
@@ -73,11 +79,91 @@ Prefer stable semantic selectors:
   alone.
 - Keep backend ACLs/rules as the security boundary; UI visibility is not access
   control.
-- Detect duplicate fields, buttons, pages, groups, actions, and menus in the
-  final compiled architecture.
+- Check the final compiled architecture for unintended duplicate fields,
+  buttons, pages, groups, actions, and menus. A form can deliberately repeat a
+  field with different visibility or readonly behavior. Keep required behavior
+  consistent across repeats. A list supports one column per field.
 - Check view anti-patterns explicitly: fragile selectors, duplicate nodes,
   UI-only security, incompatible widgets, hidden required fields, and
   competing inheritance that changes the representative user's outcome.
+
+### Form layout for normal fields
+
+For normal fields in Odoo form views, wrap each pair of column `<group>`
+elements in its own parent `<group>`. If more columns are needed, repeat the
+parent group as a sibling for the next pair. Every column must be inside a
+parent group, with exactly two inner groups per parent. If the final pair has
+fields in only one column, keep the second group empty.
+
+```xml
+<group>
+    <group>
+        <!-- Column 1 -->
+    </group>
+    <group>
+        <!-- Column 2 -->
+    </group>
+</group>
+
+<group>
+    <group>
+        <!-- Column 3 -->
+    </group>
+    <group>
+        <!-- Column 4 -->
+    </group>
+</group>
+```
+
+When extending a form with these columns already in place, insert fields in
+the appropriate existing inner group using a stable XPath.
+
+### View types and checks
+
+| View | Implementation and verification |
+|---|---|
+| Form | Use a `header` for workflow buttons and status, a `sheet` for record content, and a `notebook` for distinct pages when needed. Check create, edit, save, and modifiers on new and existing records. |
+| Settings | Where the installed settings view uses `app`, `block`, and `setting`, extend those named sections. Reload after saving to confirm that the setting persisted in the intended scope. |
+| List | Use the version-correct root. `editable` enables inline editing. Use `column_invisible` to hide a whole column and `invisible` for per-record visibility. Whole-column expressions lack row values. Check row opening and permissions separately from inline editing. |
+| Search | Give filters stable names for `search_default_<name>` action context keys. Use `filter_domain` with `self` for custom input matching and `group_by` in filter context for grouping. Adjacent filters combine with OR. Separate groups when AND is intended. Check search panel options and the resulting record set. |
+| Kanban | Define the card template under `templates`. Use `kanban-box` on Odoo 16-17 and the documented `card` template for new Odoo 18-19 views. Check the actual parent template before extending an existing view. Fetch fields used in card logic and verify grouping, quick create, and drag-and-drop if enabled. |
+| Graph | Choose groupings and stored, aggregatable measures. Compare totals and date buckets with known records under the same action domain. |
+| Pivot | Define row and column dimensions and stored measures. Check totals and drill-down where enabled. Non-stored computed fields cannot be aggregated by graph or pivot views. |
+| Calendar | Use `date_start` with an end or duration where relevant. Check all-day events, user timezone, and quick-create behavior if enabled. |
+| Activity | Verify the `mail` dependency and `mail.activity.mixin` on the model. Define the `activity-box` template and test opening the record and its activities. |
+| Hierarchy | Verify that the installed addon registers `hierarchy`. Use the model's actual parent/child relation and follow the installed node template, such as `hierarchy-box` in Odoo 19 Departments. Check expand/collapse, record opening, and reparenting permissions if drag is enabled. |
+| Cohort | Verify the Enterprise addon and meaningful `date_start` / `date_stop` fields. Check intervals, retention versus churn, and drill-down. |
+| Grid | Verify the Enterprise addon, row and column fields, and numeric measures. When adjustment is enabled, check the method or action and write permissions. |
+| Gantt | Verify the Enterprise addon and start/stop fields. Check scale, grouping, and write behavior when tasks can be rescheduled. |
+| Map | Verify the Enterprise addon and a Many2one to `res.partner` for locations. Check records with missing addresses and the map provider configuration when routing is enabled. |
+| QWeb | A QWeb view used directly in a window action declares its type explicitly. For reports, website views, and frontend templates, verify the template's own render context and loading mechanism. |
+
+For an addon-specific view type, inspect the installed addon's view registration,
+XML schema, and window action support before selecting it.
+
+### Dashboards
+
+My Dashboard embeds existing views. Verify each embedded action, saved filter,
+and result as the intended user. Odoo 19's `board` addon defines My Dashboard as
+a form containing a `<board>` element.
+
+- Use graph or pivot views for standard model summaries. Use a spreadsheet
+  dashboard for KPIs across multiple Odoo data sources and pages.
+- Duplicate a standard spreadsheet dashboard before customization so the
+  custom copy survives upgrades. Map every global filter to its intended
+  field in each data source, such as invoice date versus payment date.
+- Dashboard access groups control who opens it. Model access and record rules
+  determine which live data each viewer sees. Verify totals, filters, and
+  drill-down with a representative user and company.
+- Use the Owl skill for dashboards that need a custom interactive client action.
+
+### Window actions
+
+Match `ir.actions.act_window.res_model` to the view model. Put the default
+display type first in `view_mode` and reference the search view through
+`search_view_id`. Use sequenced `ir.actions.act_window.view` records when
+selecting specific views for several modes. Open the actual menu or action to
+verify the resolved view order, domain, and default filters.
 
 ---
 
@@ -111,6 +197,8 @@ Prefer stable semantic selectors:
 
 - Resolve transitive `t-call` and `t-inherit` chains, template ownership,
   required render context, assets, and cycles/missing references.
+- Where templates use `t-inherit`, choose `primary` to derive a new template
+  or `extension` to modify the existing template.
 - Use `t-out`, `t-esc`, or `t-field`; use trusted markup only at an explicitly
   audited boundary.
 - Keep component names, OWL templates, registries, services, JS imports, and
@@ -157,3 +245,15 @@ Do not claim the view fixed or deployable until applicable checks pass:
 - Representative-user verification passes when visibility/access is involved.
 - The browser-loaded asset hash/content contains the new implementation and no
   duplicate component registration occurs.
+
+### Official Odoo references
+
+- [Odoo 16 views](https://www.odoo.com/documentation/16.0/developer/reference/backend/views.html)
+- View architectures for [Odoo 17](https://www.odoo.com/documentation/17.0/developer/reference/user_interface/view_architectures.html), [Odoo 18](https://www.odoo.com/documentation/18.0/developer/reference/user_interface/view_architecture.html), and [Odoo 19](https://www.odoo.com/documentation/19.0/developer/reference/user_interface/view_architectures.html).
+- [View records and inheritance](https://www.odoo.com/documentation/19.0/developer/reference/user_interface/view_records.html)
+- [Window actions](https://www.odoo.com/documentation/19.0/developer/reference/backend/actions.html)
+- [QWeb templates](https://www.odoo.com/documentation/19.0/developer/reference/frontend/qweb.html)
+- [Studio views](https://www.odoo.com/documentation/19.0/applications/studio/views.html)
+- [Departments hierarchy](https://www.odoo.com/documentation/19.0/applications/hr/employees/departments.html#hierarchy-view) and the [Odoo 19 hierarchy source](https://github.com/odoo/odoo/blob/19.0/addons/hr_org_chart/views/hr_department_views.xml).
+- [My Dashboard](https://www.odoo.com/documentation/19.0/applications/productivity/dashboards/my_dashboard.html) and [Spreadsheet dashboards](https://www.odoo.com/documentation/19.0/applications/productivity/dashboards.html).
+- [Build and customize dashboards](https://www.odoo.com/documentation/19.0/applications/productivity/dashboards/build_and_customize_dashboards.html) and [Global filter field matching](https://www.odoo.com/documentation/19.0/applications/productivity/spreadsheet/work_with_data/global_filters.html#field-matching).

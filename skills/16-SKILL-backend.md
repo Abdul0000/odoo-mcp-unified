@@ -41,6 +41,11 @@ scaffolding, frontend/OWL, or external-provider transport.
   boundaries before returning results.
 - Use native accounting, payment, stock, sale, purchase, and mail workflows
   instead of directly forcing protected totals or states.
+- Treat public model methods called by buttons or RPC as entry points with
+  caller-controlled arguments and records. Enforce ownership, company,
+  allowed inputs, and valid state transitions before effects. Keep internal
+  helpers private. Put changes that must succeed together in one model method
+  so external callers can execute them in one transaction.
 - Identify the business invariant before changing logic; reject anti-patterns
   that bypass source fields, `super()`, batch semantics, or native state transitions.
 - When unfamiliar with the addon layout, make a compact map of the owning addon,
@@ -58,9 +63,67 @@ scaffolding, frontend/OWL, or external-provider transport.
 - Make repair/backfill idempotent. Correct the existing broken audit message in
   place when its stable identity is known; do not create duplicate chatter.
 
+## PYTHON ORM LOGIC
+
+### Recordsets and CRUD
+
+- Treat `self` as a recordset. Support batches in compute methods, CRUD
+  overrides, and business actions unless the native caller guarantees one
+  record. Use `ensure_one()` only for an explicitly single-record contract.
+- In a `create()` override, prepare each values dictionary, call
+  `super().create(vals_list)` once, and return the resulting recordset.
+  Preserve incoming values, defaults, context, and the parent return contract.
+  For `write()`, remember that one values dictionary applies to all records.
+  Compare prior and new values per record when an effect depends on a change.
+- Use Odoo `Command` helpers for One2many and Many2many updates. Use
+  `Command.set()` for deliberate replacement and `Command.link()` for
+  an additive link. Check the inverse field's deletion behavior before using
+  `Command.unlink()` on One2many. `Command.delete()` requests record deletion.
+- Batch searches and aggregates for the whole recordset. Choose the installed
+  version's grouping API and check its return shape. Build a result map by ID
+  and handle records with no matching rows explicitly.
+
+### Computes, defaults, and invariants
+
+- Assign a value for every record in a compute, including empty input cases.
+  Declare real dependencies with `@api.depends`, including dotted relational
+  paths where needed. Use `store=True` when the field needs database search,
+  grouping, or aggregation and the recomputation cost is acceptable.
+- An inverse updates the source fields that determine the computed value.
+  Keep compute methods free of business side effects such as messages,
+  provider calls, or state changes.
+- Use field defaults or `default_get()` for initial values and `@api.onchange`
+  for interactive form assistance. Assign fields on the onchange pseudo-record
+  rather than using CRUD on it. Enforce business invariants in the model so
+  imports, RPC, crons, and direct ORM calls follow the same rules.
+- Use a database constraint for invariants such as uniqueness under concurrent
+  writes. Use `@api.constrains` with simple field names and raise
+  `ValidationError` for business checks. Constraints run when their named
+  fields are included in `create()` or `write()`. If absence itself must be
+  checked, ensure the create path covers it.
+
+### Transactions and company context
+
+- Let Odoo commit or roll back its managed cursor. Use a savepoint only when
+  an isolated item can fail while the surrounding batch should continue. Catch
+  the expected failure outside that savepoint. Let failures in atomic business
+  operations roll back the whole operation.
+- Read company-dependent values with `with_company()` for the intended,
+  authorized company. Declare `@api.depends_context("company")` for non-stored
+  computes that depend on the current company. Verify company-owned relationships
+  and record rules with a user who has access to multiple companies.
+
 ## TERMINAL PROOF
 
 - Python/import verification passes.
 - Direct dependencies and package imports resolve.
 - Relevant regression or live workflow passes with a representative user.
 - Batch rerun does not duplicate side effects.
+- Verify relevant single- and multi-record inputs, omitted values on create,
+  recomputation after changing dependencies, and the direct ORM path for
+  rules that also appear in a form.
+
+## OFFICIAL REFERENCES
+
+- [ORM API](https://www.odoo.com/documentation/19.0/developer/reference/backend/orm.html), [Computed fields and onchanges](https://www.odoo.com/documentation/19.0/developer/tutorials/server_framework_101/08_compute_onchange.html), [Constraints](https://www.odoo.com/documentation/19.0/developer/tutorials/server_framework_101/10_constraints.html).
+- [Batch performance](https://www.odoo.com/documentation/19.0/developer/reference/backend/performance.html#batch-operations), [Transactions](https://www.odoo.com/documentation/19.0/contributing/development/coding_guidelines.html#never-commit-the-transaction), [Multi-company guidelines](https://www.odoo.com/documentation/19.0/developer/howtos/company.html), [Public method security](https://www.odoo.com/documentation/19.0/developer/reference/backend/security.html#unsafe-public-methods).

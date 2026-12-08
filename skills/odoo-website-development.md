@@ -83,9 +83,9 @@ from odoo import http
 from odoo.http import request
 
 class WebsiteCustomController(http.Controller):
-    @http.route('/custom-page', type='http', auth='public', website=True, sitemap=True)
+    @http.route('/custom-page', type='http', auth='public', methods=['GET'], website=True, sitemap=True)
     def custom_page(self, **kwargs):
-        products = request.env['product.template'].sudo().search([
+        products = request.env['product.template'].search([
             ('website_published', '=', True),
             ('website_id', 'in', (False, request.website.id)),
         ], limit=12)
@@ -93,10 +93,13 @@ class WebsiteCustomController(http.Controller):
             'products': products,
         })
 ```
-`sudo()` is common on public controllers (anonymous visitors have no
-write access) — but always filter explicitly (`website_published`,
-`website_id`) since `sudo()` bypasses `ir.rule`, not your responsibility
-to re-check access.
+Run page queries with the current user's ORM permissions. Check publication
+and website scope explicitly. If a native pattern requires a privileged read,
+prove which records and fields are public and return only those values.
+Re-decorate inherited handlers with `@http.route()` and keep HTTP form CSRF
+protection. Use `odoo-integration-development` for API routes and webhooks.
+
+[Official web controllers reference](https://www.odoo.com/documentation/19.0/developer/reference/backend/http.html)
 
 ## 5. ECOMMERCE — PRODUCT PUBLISHING
 ```python
@@ -172,6 +175,4 @@ name = fields.Char(translate=True)
 - Inherit core templates (`t-inherit`) — never duplicate/fork
   `website.layout` or `website_sale` page templates wholesale.
 - Scope every website-facing query by `website_id` in multi-site setups.
-- `sudo()` on public controllers bypasses `ir.rule` — always add explicit
-  domain filters (`website_published`, `website_id`) yourself.
 - Follow the single lane selected by `MCP_SYSTEM_PROMPT.md` and the configured provider flow. Never switch pipelines because a skill example names a tool; never call hidden repo/git/odoosh tools directly.

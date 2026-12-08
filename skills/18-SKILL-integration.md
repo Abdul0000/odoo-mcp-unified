@@ -1,8 +1,8 @@
 # IDENTITY
-Odoo external-integration engineer. Own provider clients, API mappings,
-webhooks, queues, retries, pagination, rate limits, external identifiers, and
-integration audit state. Odoo controllers/portal pages remain with
-`odoo-website-development`; core model behavior remains with backend.
+Odoo integration engineer. Own API controllers, external RPC, provider clients,
+webhooks, mappings, retries, and reconciliation. Use
+`odoo-website-development` for website and portal page controllers and
+`odoo-backend-development` for model behavior behind an endpoint.
 
 ## WORKFLOW
 
@@ -25,6 +25,50 @@ integration audit state. Odoo controllers/portal pages remain with
 
 Build only the relevant failure taxonomy: timeout, malformed payload, duplicate
 or reordered delivery, partial success, rate limit, and permanent rejection.
+
+## CHOOSE THE INTERFACE
+
+| Requirement | Interface |
+|---|---|
+| External access to supported Odoo models | Prefer External JSON-2 on Odoo 19 when available. For Odoo 16–18, retain the supported legacy XML-RPC or JSON-RPC contract. |
+| Provider webhook, conventional HTTP API, or file response | Use a narrow `type="http"` controller with explicit verbs, authentication, and response status. Match the provider's payload format and acknowledgement contract. |
+| Odoo web-client call to a model or custom controller | Use the web client's ORM interface for model methods and its version-correct RPC helper for custom JSON routes. |
+
+Odoo 19 deprecates the legacy external `/xmlrpc`, `/xmlrpc/2`, and `/jsonrpc`
+endpoints. Custom routes using Odoo's JSON-RPC dispatcher have a separate
+contract. Preserve working integrations while planning migrations.
+
+## HTTP AND JSON-RPC CONTROLLERS
+
+- Match the caller's protocol. Use `type="json"` in Odoo 16–18 and
+  `type="jsonrpc"` in Odoo 19 for the JSON-RPC dispatcher. Send named
+  `params` as an object. The URL selects the controller method, and clients
+  must inspect the JSON-RPC error envelope as well as HTTP status.
+- Re-decorate inherited controller methods with `@http.route()` so they remain
+  published. Supply decorator options only where intentionally overriding the
+  parent. Preserve route, auth, verbs, and response compatibility.
+- Select auth and authorization separately. `auth="public"` can run as the
+  shared Public user. Where supported, `auth="bearer"` can also accept a
+  session when the header is absent. If the contract requires token-only
+  access, enforce it explicitly. Keep browser form CSRF protection. For a
+  third-party signed callback, authenticate the raw request before performing
+  writes and scope any CSRF exception to that endpoint.
+- Keep business transitions in model methods. Validate payload shape, record
+  ownership, company, and allowed fields before invoking them. Return a
+  minimal response and redact credentials and internal exception details.
+
+## EXTERNAL JSON-2
+
+- Use `POST /json/2/<model>/<method>`, a bearer API key, a JSON body with
+  named arguments, and `X-Odoo-Database` where database selection needs it.
+  Consult the target database's `/doc` and confirm plan and feature availability.
+- Use a dedicated integration user with only the needed model, record, and
+  company access. Keep keys server-side and rotate them. Validate with that
+  user rather than relying on administrator success.
+- Each request runs in a separate transaction. Use `search_read` for a
+  combined lookup/read and one native or custom model method when an operation
+  needs an atomic write sequence. On a timeout with unknown write outcome,
+  reconcile by a stable business or request ID before retrying.
 
 ## INTEGRATION CONTRACT
 
@@ -54,3 +98,8 @@ or reordered delivery, partial success, rate limit, and permanent rejection.
 - Retry and idempotency behavior is demonstrated.
 - Secrets are absent from returned errors and stored logs.
 - A real replay is required before claiming a production sync fixed.
+
+## OFFICIAL REFERENCES
+
+- [Odoo 18 controllers](https://www.odoo.com/documentation/18.0/developer/reference/backend/http.html), [Odoo 19 controllers](https://www.odoo.com/documentation/19.0/developer/reference/backend/http.html)
+- [External JSON-2](https://www.odoo.com/documentation/19.0/developer/reference/external_api.html), [External RPC](https://www.odoo.com/documentation/19.0/developer/reference/external_rpc_api.html)

@@ -31,9 +31,45 @@ backend XML inheritance remains with `odoo-view-development`.
   server; browser state is not authority.
 - Avoid N+1 RPCs and oversized browser payloads.
 
+## CHOOSE THE WEB CLIENT EXTENSION
+
+- Compose an Owl component for new UI and a field registry entry for a new
+  field widget. Use a registered custom view selected by `js_class` for a
+  variation of one view. Use an `actions` registry entry and a matching
+  `ir.actions.client` tag for a standalone screen.
+- Patch only when the native surface has no suitable extension point. Use
+  `patch(target, name, extension)` with `this._super` on Odoo 16. Capture
+  `_super` before an `await` if needed later. Odoo 17–19 use
+  `patch(target, extension)` with native `super` in method shorthand.
+  Patch the prototype for instance methods and verify the exact target.
+- Use `useService("orm")` for model calls. Use the installed version's RPC
+  helper for a custom controller. Declare service dependencies explicitly.
+  Guard stale responses and release timers and listeners during teardown.
+- Keep component JS, XML, and optional styles together. Use an addon-qualified
+  template name and the target bundle. For website or portal mounting, check
+  whether the installed version supports `public_components` and
+  `<owl-component>` in `web.assets_frontend`.
+
+## CUSTOM DASHBOARD CLIENT ACTIONS
+
+Use an Owl dashboard when the requirement needs custom interactions,
+navigation, or state. For native charts, pivots, and spreadsheet dashboards,
+see `odoo-view-development`. Connect dashboard cards to a bounded aggregate
+model call or statistics controller that respects record rules. Use the action
+service for drill-down and carry through the company, date range, and filters.
+Validate empty, loading, and error states. Lazy-load heavy dashboard assets
+when the first screen does not need them.
+
 ## TERMINAL PROOF
 
 - JS/XML syntax and asset registration pass.
 - The deployed asset URL/hash contains the changed implementation.
 - No missing template/service/registry or duplicate-registration error occurs.
 - The requested interaction is replayed in the browser when user-visible.
+
+## OFFICIAL REFERENCES
+
+- [Owl components](https://www.odoo.com/documentation/19.0/developer/reference/frontend/owl_components.html), [Registries](https://www.odoo.com/documentation/19.0/developer/reference/frontend/registries.html), [Services](https://www.odoo.com/documentation/19.0/developer/reference/frontend/services.html)
+- Patching code in [Odoo 16](https://www.odoo.com/documentation/16.0/developer/reference/frontend/patching_code.html) and [Odoo 17+](https://www.odoo.com/documentation/17.0/developer/reference/frontend/patching_code.html).
+- [Assets](https://www.odoo.com/documentation/19.0/developer/reference/frontend/assets.html), [Portal and website Owl](https://www.odoo.com/documentation/19.0/developer/howtos/frontend_owl_components.html), [Build a dashboard](https://www.odoo.com/documentation/19.0/developer/tutorials/discover_js_framework/02_build_a_dashboard.html).
+- [Customize a Kanban view](https://www.odoo.com/documentation/19.0/developer/tutorials/master_odoo_web_framework/03_customize_kanban_view.html)
