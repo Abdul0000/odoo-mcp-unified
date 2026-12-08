@@ -28,17 +28,6 @@ from ..execution_tools import EXECUTION_TOOLS, dispatch_execution
 from ..services.core_sync_service import bounded_inspection
 from ..schemas import (
     CommandResult,
-    WsExtendRequest,
-    WsOutlineRequest,
-    WsScaffoldRequest,
-    WsSymbolRequest,
-    WsCommitRequest,
-    WsDiffRequest,
-    WsEditRequest,
-    WsGrepRequest,
-    WsIdRequest,
-    WsOpenRequest,
-    WsReadRequest,
     ApprovalCreateRequest,
     ApprovalDecisionRequest,
     ApprovalStatus,
@@ -162,7 +151,6 @@ from ..services.checkout_redirect_service import (
     is_missing_checkout,
     redirect_from_arguments,
 )
-from ..services.workspace_factory import run_ws
 from ..services.client_gate_service import ClientGateService
 from ..services.odoo_service import OdooService
 from ..services.odoo_code_search_service import OdooCodeSearchService
@@ -184,8 +172,10 @@ from ..services.workflow_guard_service import (
 )
 from ..services.workflow_watchdog_service import WorkflowWatchdogService
 from .qa import self_run
-from .repo import repo_delete, repo_write, repo_write_many_atomic, repo_write_many_fast_safe, repo_write_many_smart, repo_apply_patch, repo_apply_patch_atomic, repo_clean_pyc, repo_prepare, repo_custom_modules
-from .git import git_commit, git_push
+from .repo import repo_delete, repo_write_many_smart
+from .repository_tools import dispatch_repository
+from .task_tools import TASK_TOOLS as _TASK_TOOLS, dispatch_task
+from .workspace_tools import WS_HANDLERS as _WS_HANDLERS, dispatch_ws
 from .odoo import odoo_module_install, odoo_module_update, odoo_module_deploy, start_odoo_module_deploy_job
 from .odoosh import odoosh_module_install_ssh, odoosh_module_deploy_ssh, odoosh_module_update, odoosh_wait_for_commit, odoosh_verify_module_manifest
 from .workflow import capability_check, full_verify, safe_deploy_module, coding_task_plan, start_session, registry_smoke_test, restore_last_good_commit, browser_menu_crawl, find_core_file, find_similar_view, list_module_files, scope_advice, verify_against_core, verify_pos_change, frontend_pattern_preflight, smart_tool_router, repo_index, verify_deployed_module, _poll_odoosh_deployed, _pre_push_verify_files, _expected_user_file_hashes, _infer_registry_fields_from_python, _normalise_expected_registry_fields, _verify_registry_fields, _assert_head_commit_contains_paths
@@ -359,7 +349,8 @@ _TOOL_DESCRIPTORS = [
         title="Commit and push workspace",
         description=(
             "Push edits as one atomic GitHub or GitLab commit (no clone, never force); message is optional (auto-generated). Survives a moving branch by replaying edits on the newer head; "
-            "retries are idempotent. Blocked by lint errors, a protected branch, or a true same-line conflict. "
+            "Retries are idempotent. GitHub enforces its branch rules directly. Connector protected-branch settings apply to GitLab. "
+            "Lint errors and same-line merge conflicts can block publishing. "
             "Push-only is the default: do not set deploy_after_push unless the user explicitly requested deployment. "
             "When deploy_after_push=true, the result includes the required deployment next_call."
         ),
@@ -9070,29 +9061,6 @@ def _start_client_validation(req: ClientCheckRequest) -> dict[str, Any]:
     }
 
 
-def _fields(req) -> list[dict]:
-    return [f.model_dump(exclude_none=True) for f in req.fields]
-
-
-# One row per workspace tool: (request model, handler(service, request)). Adding a tool is one row
-# here plus its descriptor; there is no per-tool branching to keep in sync.
-_WS_HANDLERS: dict[str, tuple[type[BaseModel], typing.Callable[[typing.Any, typing.Any], dict]]] = {
-    "ws.open": (WsOpenRequest, lambda svc, r: svc.open(r.client_name or "", r.module_name, create=r.create, fresh=r.fresh, branch=r.branch)),
-    "ws.status": (WsIdRequest, lambda svc, r: svc.status(r.ws_id)),
-    "ws.outline": (WsOutlineRequest, lambda svc, r: svc.outline(r.ws_id, r.paths)),
-    "ws.scaffold": (WsScaffoldRequest, lambda svc, r: svc.scaffold(r.ws_id, r.model, _fields(r), with_views=r.with_views, mail=r.mail, menu=r.menu, menu_parent=r.menu_parent, access_group=r.access_group, series=r.series, description=r.description)),
-    "ws.extend": (WsExtendRequest, lambda svc, r: svc.extend(r.ws_id, r.model, _fields(r), view_ref=r.view_ref, after_field=r.after_field, position=r.position, view_type=r.view_type, file_name=r.file_name, series=r.series)),
-    "ws.symbol": (WsSymbolRequest, lambda svc, r: svc.symbol(r.ws_id, r.model, r.field, r.series)),
-    "ws.read": (WsReadRequest, lambda svc, r: svc.read(r.ws_id, r.paths, start_line=r.start_line, max_lines=r.max_lines)),
-    "ws.grep": (WsGrepRequest, lambda svc, r: svc.grep(r.ws_id, r.pattern, glob=r.glob, regex=r.regex, scope=r.scope, context=r.context, max_matches=r.max_matches)),
-    "ws.edit": (WsEditRequest, lambda svc, r: svc.edit(r.ws_id, [e.model_dump(exclude_none=True) for e in r.edits], strict=r.strict, autofix=r.autofix)),
-    "ws.diff": (WsDiffRequest, lambda svc, r: svc.diff(r.ws_id, r.path)),
-    "ws.lint": (WsIdRequest, lambda svc, r: svc.lint(r.ws_id)),
-    "ws.commit": (WsCommitRequest, lambda svc, r: svc.commit(r.ws_id, r.message, push=r.push, branch=r.branch, deploy_after_push=r.deploy_after_push, allow_lint_errors=r.allow_lint_errors)),
-    "ws.discard": (WsIdRequest, lambda svc, r: svc.discard(r.ws_id)),
-}
-
-
 # Single source of truth for ws.* input models (the registry above is derived, not duplicated).
 _TOOL_INPUT_MODELS.update({_name: _model for _name, (_model, _) in _WS_HANDLERS.items()})
 _TOOL_INPUT_MODELS.update({name: model for name, (model, _description, _readonly) in EXECUTION_TOOLS.items()})
@@ -9107,30 +9075,8 @@ from ..services.browser_extension_service import BrowserExtensionService
 _TOOL_INPUT_MODELS['browser.extension'] = BrowserExtensionRequest
 _TOOL_DESCRIPTORS.append(ToolDescriptor(name='browser.extension', description='Control paired logged-in Chrome client tabs. Start status/tabs/snapshot; use snapshot refs for actions; poll command_id. UI evidence is separate from database correctness.', read_only=False))
 
-from ..task_schemas import TaskOpen, TaskId, TaskRun, TaskList, TaskKnowledge, TaskTests, MutationPreview, TaskDeploy
-_TASK_TOOLS = {
-    'task.open': (TaskOpen, 'Open a client-pinned task. target=coding for edit/verify/local commit only, push for explicit publish, deploy for explicit deployment, functional for live business records. target is required. No model API key needed.', False),
-    'task.run': (TaskRun, 'task_id alone follows one server-selected lifecycle step. Supply tool/arguments for source reads, edits, missing test requirements or conflict resolutions; it does not invent code or business intent. Scope and linked IDs auto-bind. Lost mutations are never blindly replayed.', False),
-    'task.status': (TaskId, 'Read task timeline, linked IDs, evidence claims and configuration freshness. Read task_resume for authoritative job/workspace reconciliation.', True),
-    'task.resume': (TaskId, 'Reconcile existing workspace/jobs with bounded read-only polls after disconnect/restart. Does not repeat commit, push, upgrade or record mutation.', True),
-    'task.list': (TaskList, 'List recent durable tasks for a client.', True),
-    'task.knowledge': (TaskKnowledge, 'Read client-specific current configuration and validated runtime knowledge; configuration/source changes invalidate cached facts.', True),
-    'task.deploy': (TaskDeploy, 'Deploy the task’s exact verified pushed execution commit through normal Odoo.sh source/upgrade/live gates. Requires target=deploy and module_name. Never creates another commit or push.', False),
-    'task.test_plan': (TaskTests, 'Derive bounded relevant syntax/regression/build proposals from changed files. apply=true strengthens the existing execution plan only when required layers are available.', False),
-    'odoo.mutation_preview': (MutationPreview, 'Read-only preview of exact create/write/action payload, current records and concurrency snapshot. Execute unchanged arguments with returned preview_id; normal approvals still apply.', True),
-}
 _TOOL_INPUT_MODELS.update({name:spec[0] for name,spec in _TASK_TOOLS.items()})
 _TOOL_DESCRIPTORS.extend(ToolDescriptor(name=name,description=spec[1],read_only=spec[2]) for name,spec in _TASK_TOOLS.items())
-
-
-async def _dispatch_ws(name: str, args: dict) -> dict:
-    """Workspace tools do blocking GitHub I/O: run off the event loop; errors come back as structured results."""
-    entry = _WS_HANDLERS.get(name)
-    if entry is None:
-        raise HTTPException(status_code=404, detail=f"unknown workspace tool {name}")
-    model, handler = entry
-    req = model.model_validate(args)
-    return await asyncio.to_thread(run_ws, lambda svc: handler(svc, req))
 
 
 def _missing_checkout_redirect(name: str, args: dict, exc: HTTPException) -> dict[str, Any] | None:
@@ -9167,34 +9113,13 @@ async def _dispatch_inner(name: str, args: dict) -> object:
         from ..services.server_control_service import assert_no_maintenance
         assert_no_maintenance()
     if name in _TASK_TOOLS:
-        req=_TASK_TOOLS[name][0].model_validate(args)
-        from ..services.task_service import TaskService
-        svc=TaskService()
-        if name=='task.open':
-            opened=await asyncio.to_thread(svc.open,req)
-            return await asyncio.to_thread(lambda: svc.envelope(svc.read(opened['task_id'])))
-        if name=='task.status':
-            snapshot=await svc.resume(req.task_id,_dispatch)
-            return snapshot
-        if name=='task.list': return await asyncio.to_thread(svc.list,req.client_name,req.limit)
-        if name=='task.knowledge': return await asyncio.to_thread(svc.knowledge,req.client_name,req.refresh)
-        if name=='task.resume': return await svc.resume(req.task_id,_dispatch)
-        if name=='task.run': return await svc.run(req,_dispatch)
-        if name=='task.deploy': return await svc.deploy(req,_dispatch)
-        if name=='task.test_plan':
-            from ..services.verification_planner import suggest_checks
-            task=svc.read(req.task_id)
-            if not svc.current(task): raise HTTPException(409,'Client configuration changed')
-            wid=task['refs'].get('workspace_id')
-            if not wid: raise HTTPException(409,'Open a linked execution workspace first')
-            return await asyncio.to_thread(suggest_checks,wid,req.apply)
-        return await asyncio.to_thread(FunctionalOperationService().preview,req.operation,req.arguments)
+        return await dispatch_task(name, args, _dispatch)
     if name == 'browser.extension':
         return await BrowserExtensionService().dispatch(BrowserExtensionRequest.model_validate(args))
     if name in EXECUTION_TOOLS:
         return await asyncio.to_thread(dispatch_execution, name, args)
     if name.startswith("ws."):
-        return await _dispatch_ws(name, args)
+        return await dispatch_ws(name, args)
     if name == "connector.health":
         EmptyRequest.model_validate(args)
         return {
@@ -9614,51 +9539,8 @@ async def _dispatch_inner(name: str, args: dict) -> object:
         return await asyncio.to_thread(lambda: frontend_pattern_preflight(FrontendPatternPreflightRequest.model_validate(args)))
     if name == "qa.self_run":
         return await asyncio.to_thread(lambda: self_run(SelfRunRequest.model_validate(args)))
-    if name == "repo.prepare":
-        return await asyncio.to_thread(lambda: repo_prepare(RepoPrepareRequest.model_validate(args)))
-    if name == "repo.list_custom_modules":
-        return await asyncio.to_thread(lambda: repo_custom_modules(RepoCustomModulesRequest.model_validate(args)))
-    if name == "repo.list":
-        req = RepoListRequest.model_validate(args)
-        return await asyncio.to_thread(lambda: RepoService().list_files(req.project_path, req.relative_path, req.max_depth, req.max_items))
-    if name == "repo.read":
-        req = RepoReadRequest.model_validate(args)
-        return await asyncio.to_thread(lambda: RepoService().read_file(req.project_path, req.relative_path, req.max_bytes))
-    if name == "repo.read_range":
-        req = RepoReadRangeRequest.model_validate(args)
-        return await asyncio.to_thread(lambda: RepoService().read_range(req.project_path, req.relative_path, req.start_line, req.max_lines))
-    if name == "repo.search":
-        req = RepoSearchRequest.model_validate(args)
-        return await asyncio.to_thread(lambda: RepoService().search(req.project_path, req.pattern, req.relative_path, req.max_matches, req.context_lines, req.regex))
-    if name == "repo.write":
-        return await asyncio.to_thread(lambda: repo_write(RepoWriteRequest.model_validate(args)))
-    if name == "repo.write_many_smart":
-        return await asyncio.to_thread(lambda: repo_write_many_smart(RepoWriteManySmartRequest.model_validate(args)))
-    if name == "repo.write_many_fast_safe":
-        return await asyncio.to_thread(lambda: repo_write_many_fast_safe(RepoWriteManyFastSafeRequest.model_validate(args)))
-    if name == "repo.write_many_atomic":
-        return await asyncio.to_thread(lambda: repo_write_many_atomic(RepoWriteManyAtomicRequest.model_validate(args)))
-    if name == "repo.delete":
-        return await asyncio.to_thread(lambda: repo_delete(RepoDeleteRequest.model_validate(args)))
-    if name == "repo.apply_patch":
-        return await asyncio.to_thread(lambda: repo_apply_patch(RepoPatchRequest.model_validate(args)))
-    if name == "repo.apply_patch_atomic":
-        return await asyncio.to_thread(lambda: repo_apply_patch_atomic(RepoAtomicPatchRequest.model_validate(args)))
-    if name == "repo.clean_pyc":
-        return await asyncio.to_thread(lambda: repo_clean_pyc(RepoCleanPycRequest.model_validate(args)))
-    if name == "git.status":
-        req = BaseProjectRequest.model_validate(args)
-        return await asyncio.to_thread(lambda: GitService().status(req.project_path))
-    if name == "git.current_branch":
-        req = BaseProjectRequest.model_validate(args)
-        return await asyncio.to_thread(lambda: GitService().current_branch(req.project_path))
-    if name == "git.diff":
-        req = GitDiffRequest.model_validate(args)
-        return await asyncio.to_thread(lambda: GitService().diff(req.project_path, req.staged, req.timeout_seconds))
-    if name == "git.commit":
-        return await asyncio.to_thread(lambda: git_commit(GitCommitRequest.model_validate(args)))
-    if name == "git.push":
-        return await asyncio.to_thread(lambda: git_push(GitPushRequest.model_validate(args)))
+    if name.startswith(("repo.", "git.")):
+        return await dispatch_repository(name, args)
     if name == "odoosh.module_install_ssh":
         return await asyncio.to_thread(lambda: odoosh_module_install_ssh(OdooModuleRequest.model_validate(_force_mcp_async_deploy_args(args))))
     if name == "odoosh.health":
@@ -9955,44 +9837,45 @@ def _resolve_dispatch_return_annotation(node: ast.AST, namespace: dict) -> Any:
 @lru_cache(maxsize=1)
 def _tool_output_schemas() -> dict:
     schemas: dict[str, dict] = {}
-    try:
-        source = inspect.getsource(_dispatch_inner)
-        tree = ast.parse(textwrap.dedent(source))
-        namespace = globals()
-        func_def = tree.body[0]
-        for node in func_def.body:
-            if not isinstance(node, ast.If):
-                continue
-            test = node.test
-            if not (
-                isinstance(test, ast.Compare)
-                and isinstance(test.left, ast.Name)
-                and test.left.id == "name"
-                and len(test.ops) == 1
-                and isinstance(test.ops[0], ast.Eq)
-                and isinstance(test.comparators[0], ast.Constant)
-            ):
-                continue
-            tool_name = test.comparators[0].value
-            return_node = None
-            for stmt in node.body:
-                if isinstance(stmt, ast.Return):
-                    return_node = stmt
-            if return_node is None or return_node.value is None:
-                continue
-            value = return_node.value
-            if isinstance(value, ast.Await):
-                value = value.value
-            annotation = _unwrap_optional_annotation(
-                _resolve_dispatch_return_annotation(value, namespace)
-            )
-            if inspect.isclass(annotation) and issubclass(annotation, BaseModel):
-                try:
-                    schemas[tool_name] = annotation.model_json_schema(mode="serialization")
-                except Exception:
+    for dispatch in (_dispatch_inner, dispatch_repository):
+        try:
+            source = inspect.getsource(dispatch)
+            tree = ast.parse(textwrap.dedent(source))
+            namespace = dispatch.__globals__
+            func_def = tree.body[0]
+            for node in func_def.body:
+                if not isinstance(node, ast.If):
                     continue
-    except Exception:
-        return {}
+                test = node.test
+                if not (
+                    isinstance(test, ast.Compare)
+                    and isinstance(test.left, ast.Name)
+                    and test.left.id == "name"
+                    and len(test.ops) == 1
+                    and isinstance(test.ops[0], ast.Eq)
+                    and isinstance(test.comparators[0], ast.Constant)
+                ):
+                    continue
+                tool_name = test.comparators[0].value
+                return_node = None
+                for stmt in node.body:
+                    if isinstance(stmt, ast.Return):
+                        return_node = stmt
+                if return_node is None or return_node.value is None:
+                    continue
+                value = return_node.value
+                if isinstance(value, ast.Await):
+                    value = value.value
+                annotation = _unwrap_optional_annotation(
+                    _resolve_dispatch_return_annotation(value, namespace)
+                )
+                if inspect.isclass(annotation) and issubclass(annotation, BaseModel):
+                    try:
+                        schemas[tool_name] = annotation.model_json_schema(mode="serialization")
+                    except Exception:
+                        continue
+        except (OSError, TypeError, SyntaxError):
+            continue
     return schemas
 
 

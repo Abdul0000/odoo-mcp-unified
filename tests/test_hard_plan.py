@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 
 from odoo_agent_server.config import settings
 from odoo_agent_server.main import app
-from odoo_agent_server.schemas import ApprovalRecord, ApprovalStatus
+from odoo_agent_server.schemas import ApprovalRecord, ApprovalStatus, CommandResult
+from odoo_agent_server.services.git_service import GitService
 from odoo_agent_server.services.store_service import JsonStore
 
 
@@ -275,14 +276,67 @@ def test_protected_branch_push_marks_failed_approval_when_command_fails_even_whe
     _init_repo(project, branch="main")
     client = TestClient(app)
 
-    approved = JsonStore().create_approval(ApprovalRecord(action="git.push", summary="push main", status=ApprovalStatus.approved))
-    first = client.post("/git/push", headers=_auth(), json={"project_path": str(project), "remote": "origin", "branch": "main", "approval_id": approved.id})
+    args = {"project_path": str(project), "remote": "origin", "branch": "main"}
+    pending = client.post("/git/push", headers=_auth(), json=args)
+    approval_id = pending.json()["detail"]["approval_id"]
+    JsonStore().set_approval_status(approval_id, ApprovalStatus.approved)
+    args["approval_id"] = approval_id
+    first = client.post("/git/push", headers=_auth(), json=args)
     assert first.status_code == 200
-    assert JsonStore().get_approval(approved.id).status == ApprovalStatus.failed
+    assert JsonStore().get_approval(approval_id).status == ApprovalStatus.failed
 
-    second = client.post("/git/push", headers=_auth(), json={"project_path": str(project), "remote": "origin", "branch": "main", "approval_id": approved.id})
+    second = client.post("/git/push", headers=_auth(), json=args)
     assert second.status_code == 403
     assert "failed" in second.text
+    replay = client.post("/approvals/approve", headers=_auth(), json={"approval_id": approval_id})
+    assert replay.status_code == 409
+
+
+def test_protected_git_approval_is_bound_to_commit_and_all_push_urls(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "allowed_roots_raw", str(tmp_path))
+    monkeypatch.setattr(settings, "state_dir", str(tmp_path / "state"))
+    project = tmp_path / "repo"
+    _init_repo(project)
+    subprocess.run(["git", "remote", "add", "origin", "git@github.com:acme/repo.git"], cwd=project, check=True)
+    for url in ("git@github.com:acme/repo.git", "git@gitlab.example:acme/repo.git"):
+        subprocess.run(["git", "remote", "set-url", "--add", "--push", "origin", url], cwd=project, check=True)
+    client = TestClient(app)
+    args = {"project_path": str(project)}
+    response = client.post("/git/push", headers=_auth(), json=args)
+    assert response.status_code == 409
+    args["approval_id"] = response.json()["detail"]["approval_id"]
+    JsonStore().set_approval_status(args["approval_id"], ApprovalStatus.approved)
+    subprocess.run(["git", "commit", "--allow-empty", "-m", "advance HEAD"], cwd=project, check=True, capture_output=True)
+    response = client.post("/git/push", headers=_auth(), json=args)
+    assert response.status_code == 403
+    assert "does not match" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_github_main_push_delegates_branch_rules_to_github(tmp_path, monkeypatch, exit_code):
+    monkeypatch.setattr(settings, "allowed_roots_raw", str(tmp_path))
+    monkeypatch.setattr(settings, "state_dir", str(tmp_path / "state"))
+    monkeypatch.setattr(settings, "require_approval", True)
+    project = tmp_path / "repo"
+    _init_repo(project)
+    subprocess.run(["git", "remote", "add", "origin", "git@github.com:acme/repo.git"], cwd=project, check=True)
+    run = GitService._run
+    pushes = []
+
+    def stub_push(self, command, cwd, timeout, **kwargs):
+        if command[:2] == ["git", "push"]:
+            pushes.append(command)
+            return CommandResult(command=command, cwd=str(cwd), exit_code=exit_code, stderr="Branch rule declined" if exit_code else "")
+        return run(self, command, cwd, timeout, **kwargs)
+
+    monkeypatch.setattr(GitService, "_run", stub_push)
+    response = TestClient(app).post("/git/push", headers=_auth(), json={"project_path": str(project)})
+    assert response.status_code == 200
+    assert response.json()["exit_code"] == exit_code
+    if exit_code:
+        assert "Branch rule declined" in response.json()["stderr"]
+    assert len(pushes) == 1 and pushes[0][-1] == "HEAD:main"
+    assert JsonStore().list_approvals() == []
 
 
 def test_protected_branch_matching_is_case_and_ref_normalized(tmp_path, monkeypatch):

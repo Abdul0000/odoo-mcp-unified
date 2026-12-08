@@ -1268,7 +1268,7 @@ class WorkspaceService:
             if not message or len(message.strip()) < 3:
                 message = _auto_message(ws.module, ws.overlay, changed)
             target_branch = branch or ws.branch
-            if target_branch in self.protected:
+            if target_branch in self.protected and not isinstance(ws.repo, GitHubRepo):
                 return {"status": "blocked_protected_branch", "branch": target_branch, "hint": f"'{target_branch}' is protected. Commit to the client's staging branch or pass branch='<new-branch>' to create one; merge via pull request."}
             if not push:
                 return {"status": "ready", "changed": changed, "lint_errors": len(errors), "branch": target_branch}

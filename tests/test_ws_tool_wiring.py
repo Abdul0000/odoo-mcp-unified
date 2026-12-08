@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "odoo_agent_server"
 TOOLS = (ROOT / "routers" / "tools.py").read_text()
+WORKSPACE_TOOLS = (ROOT / "routers" / "workspace_tools.py").read_text()
 MCP = (ROOT / "routers" / "mcp.py").read_text()
 NAMES = ["ws.open", "ws.status", "ws.outline", "ws.scaffold", "ws.extend", "ws.symbol", "ws.read", "ws.grep", "ws.edit", "ws.diff", "ws.lint", "ws.commit", "ws.discard"]
 
@@ -14,7 +15,7 @@ class WsWiring(unittest.TestCase):
     def test_every_tool_is_registered_everywhere(self):
         for name in NAMES:
             self.assertIn(f'name="{name}"', TOOLS, f"descriptor missing for {name}")
-            self.assertRegex(TOOLS, rf'"{re.escape(name)}": \(Ws\w+Request, ', f"handler row missing for {name}")
+            self.assertRegex(WORKSPACE_TOOLS, rf'"{re.escape(name)}": \(Ws\w+Request, ', f"handler row missing for {name}")
             self.assertIn(f'"{name}",', MCP, f"provider list missing {name}")
 
     def test_ws_names_are_strict_mcp_safe(self):

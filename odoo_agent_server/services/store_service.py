@@ -212,6 +212,9 @@ class JsonStore:
             for index, row in enumerate(rows):
                 if row.get("id") == approval_id:
                     record = ApprovalRecord.model_validate(row)
+                    if (record.action == "git.push" and target in {ApprovalStatus.approved, ApprovalStatus.rejected}
+                            and record.status != ApprovalStatus.pending):
+                        raise HTTPException(409, f"Approval {approval_id} is {record.status.value}, not pending.")
                     record.status = target
                     record.decided_at = datetime.now(timezone.utc).isoformat()
                     record.reason = reason

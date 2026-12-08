@@ -104,6 +104,13 @@ class ExecutionService:
     def root(self, workspace_id):
         return self.store.root / "workspaces" / workspace_id / "repo"
 
+    def _publish_remote(self, workspace_id, workspace, client):
+        remote = git(["remote", "get-url", "origin"], self.root(workspace_id)).strip()
+        source = client.repo if client else git(["remote", "get-url", "origin"], workspace["source_path"]).strip()
+        if not RepoService()._remote_matches(remote, source):
+            raise HTTPException(409, "Task remote differs from configured source")
+        return client.authenticated_repo if client else remote
+
     def open_qa_snapshot(self, source, key, timeout):
         """Materialize a disposable, read-only test candidate using a private Git index."""
         source = resolve_allowed_path(str(source))
@@ -931,13 +938,23 @@ class ExecutionService:
         if record["status"] == "approval_required":
             approval = record["approval"]
             from .approval_service import ROUTINE_CODING_ACTIONS
-            branch = request.get("branch") or self.workspace(request["workspace_id"])["branch"]
+            from .github_commit_service import is_github_remote
+            workspace_id = request["workspace_id"]
+            workspace = self.workspace(workspace_id)
+            branch = request.get("branch") or workspace["branch"]
             protected = {"main", "master", "production", "prod", "live"} | settings.protected_branches
-            if approval.get("action") in ROUTINE_CODING_ACTIONS and not (request.get("push", True) and branch.lower() in protected):
+            protected_push = request.get("push", True) and branch.lower() in protected
+            retry_arguments = {**request, "approval_id": approval["approval_id"]}
+            if protected_push and approval.get("action") == "git.push":
+                client = ClientResolverService().resolve_client(workspace.get("client_name"), project_path=workspace["source_path"], require_complete=False)
+                if is_github_remote(self._publish_remote(workspace_id, workspace, client)):
+                    protected_push = False
+                    retry_arguments.update(request_id=f"{operation_id}-github-retry", approval_id=None)
+            if approval.get("action") in ROUTINE_CODING_ACTIONS and not protected_push:
                 return {"status": "retry_required", "operation_id": operation_id, "success_allowed": False,
                         "input_required": False, "completion_required": True,
                         "message": "Routine coding approval gate removed; retry the verified publish.",
-                        "next_call": {"tool": "execution_publish", "arguments": {**request, "approval_id": approval["approval_id"]}}}
+                        "next_call": {"tool": "execution_publish", "arguments": retry_arguments}}
             return {**approval, "status": "approval_required", "operation_id": operation_id,
                     "success_allowed": False, "completion_required": True, "input_required": True,
                     "input_request": {"kind": "approval", "approval_id": approval["approval_id"],
@@ -977,14 +994,15 @@ class ExecutionService:
         validate_git_artifacts(self.root(request.workspace_id),
                                ["diff", "--name-only", "-z", "--diff-filter=ACMRT", "HEAD", verification["tree"], "--"])
         approvals = ApprovalService()
+        from .github_commit_service import is_github_remote
+        target = self._publish_remote(request.workspace_id, workspace, client) if request.push else None
         protected = {"main", "master", "production", "prod", "live"} | settings.protected_branches
-        protected_push = request.push and branch.lower() in protected
-        approval_payload = request.model_dump(exclude={"approval_id"})
+        protected_push = bool(target and branch.lower() in protected and not is_github_remote(target))
+        approval_id = request.approval_id if protected_push else None
         if protected_push:
-            approval_payload.update(branch=branch, verified_tree=verification["tree"],
-                repository=_plain_remote(client.repo if client else git(["remote", "get-url", "origin"], self.root(request.workspace_id)).strip()))
-        approvals.ensure_allowed("git.push" if request.push else "git.commit", request.approval_id,
-                                 approval_payload, force=protected_push, bind_payload=protected_push)
+            approval_payload = request.model_dump(exclude={"approval_id"})
+            approval_payload.update(branch=branch, verified_tree=verification["tree"], repository=_plain_remote(target))
+            approvals.ensure_allowed("git.push", approval_id, approval_payload, force=True)
         record, created = self.store.create("publish", request.request_id, request.model_dump(), status="running")
         if not created:
             return self.public(record)
@@ -992,7 +1010,6 @@ class ExecutionService:
         self.store.update(request.workspace_id, "workspace", publishing=True, publishing_owner=_INSTANCE, phase="preparing_publish")
         try:
             if request.push:
-                target = client.authenticated_repo if client else git(["remote", "get-url", "origin"], root).strip()
                 advertised = git(["ls-remote", "--heads", "--", target, f"refs/heads/{branch}"], root).split()
                 if branch == workspace.get("source_branch") and (
                     not workspace.get("remote_base_sha") or not advertised or advertised[0] != workspace["remote_base_sha"]
@@ -1009,11 +1026,6 @@ class ExecutionService:
                 raise HTTPException(409, "Commit tree differs from verified source")
             if request.push:
                 self.store.update(request.workspace_id, "workspace", phase="push")
-                remote = git(["remote", "get-url", "origin"], root).strip()
-                expected = client.repo if client else git(["remote", "get-url", "origin"], workspace["source_path"]).strip()
-                if not RepoService()._remote_matches(remote, expected):
-                    raise HTTPException(409, "Task remote differs from configured source")
-                target = client.authenticated_repo if client else remote
                 try:
                     git(["push", "--", target, f"HEAD:refs/heads/{branch}"], root, timeout=120)
                 except HTTPException as exc:
@@ -1023,7 +1035,7 @@ class ExecutionService:
                 received = git(["ls-remote", "--heads", "--", target, f"refs/heads/{branch}"], root).split()
                 if not received or received[0] != sha:
                     raise HTTPException(409, "Push returned without confirming the expected remote SHA")
-            approvals.mark_consumed(request.approval_id)
+            approvals.mark_consumed(approval_id)
             result = self.store.update(record["id"], "publish", status="succeeded", commit=sha, branch=branch,
                                        pushed=request.push, deployment="not_deployed",
                                        next_action=("Push complete. Use the deployment workflow with this SHA only if deployment was requested." if request.push else "Local commit complete. Stop; no push or deployment was requested."))
@@ -1038,7 +1050,7 @@ class ExecutionService:
             error = detail if isinstance(detail, dict) else mask_repo_url(str(detail))[:2000]
             self.store.update(request.workspace_id, "workspace", phase="sync_required" if sync_required else "needs_review", publishing=False,
                               error=error, error_type=type(exc).__name__, recovery_action="Inspect diff; open a fresh isolated task, reapply the preserved patch against current source, rerun checks, then publish. No user decision is required for ordinary synchronization.")
-            approvals.mark_failed(request.approval_id)
+            approvals.mark_failed(approval_id)
             self.store.update(record["id"], "publish", status="sync_required" if sync_required else "needs_review", error=error, error_type=type(exc).__name__)
             raise
 

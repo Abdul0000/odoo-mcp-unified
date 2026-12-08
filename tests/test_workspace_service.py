@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from odoo_agent_server.services.github_commit_service import GitHubRepo
+from odoo_agent_server.services.github_commit_service import GitHubError, GitHubRepo
 from odoo_agent_server.services.workspace_service import (
     ClientTarget,
     WorkspaceRegistry,
@@ -211,7 +211,7 @@ class CommitFlow(unittest.TestCase):
         self.assertNotIn("mcp/wip/acme-my-mod", gh.refs)
         self.assertEqual(svc.commit(ws_id, "again")["status"], "no_changes")
 
-    def test_blocked_by_lint_and_protected_branch(self):
+    def test_github_branch_rules_are_delegated_after_lint(self):
         gh, repo, svc, reg = make()
         ws_id = svc.open("Acme", "my_mod")["ws_id"]
         svc.edit(ws_id, [{"path": "models/sale.py", "content": "def x(:\n"}])
@@ -219,10 +219,27 @@ class CommitFlow(unittest.TestCase):
         gh2, repo2, svc2, _ = make(protected="staging")
         ws2 = svc2.open("Acme", "my_mod")["ws_id"]
         self.edit_ok(svc2, ws2)
-        self.assertEqual(svc2.commit(ws2, "m")["status"], "blocked_protected_branch")
-        out = svc2.commit(ws2, "m", branch="feature/x")
+        out = svc2.commit(ws2, "m")
         self.assertEqual(out["status"], "pushed")
-        self.assertIn("feature/x", gh2.refs)
+        self.assertEqual(out["branch"], "staging")
+
+    def test_github_branch_rule_error_preserves_workspace(self):
+        gh, repo, service, _ = make(protected="staging")
+        workspace_id = service.open("Acme", "my_mod")["ws_id"]
+        self.edit_ok(service, workspace_id)
+        head = gh.refs["staging"]
+        original = repo.transport
+
+        def reject_branch_update(method, url, headers, body):
+            if method == "PATCH" and url.endswith("/git/refs/heads/staging"):
+                return 403, {}, {"message": "Branch rule requires a pull request"}
+            return original(method, url, headers, body)
+
+        repo.transport = reject_branch_update
+        with self.assertRaisesRegex(GitHubError, "Branch rule requires a pull request"):
+            service.commit(workspace_id, "Change note")
+        self.assertEqual(gh.refs["staging"], head)
+        self.assertIn("note_y", service.get(workspace_id).overlay["my_mod/models/sale.py"])
 
     def test_upstream_moved_unrelated_file_rebases(self):
         gh, repo, svc, reg = make()

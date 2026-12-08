@@ -45,6 +45,11 @@ class ModuleTestService:
     def __init__(self) -> None:
         self.store = JsonStore()
 
+    @classmethod
+    def native_test_summary(cls, stdout: str, stderr: str) -> dict[str, int] | None:
+        matches = list(cls._SUMMARY_RE.finditer(f"{stdout}\n{stderr}"))
+        return {key: int(value) for key, value in matches[-1].groupdict().items()} if matches else None
+
     @staticmethod
     def _native_files(module_path: Path) -> list[Path]:
         tests_dir = module_path / "tests"
@@ -195,20 +200,18 @@ class ModuleTestService:
                             request.native_test_tags,
                             request.timeout_seconds,
                         )
-                        text = f"{command.stdout}\n{command.stderr}"
-                        matches = list(self._SUMMARY_RE.finditer(text))
-                        summary = matches[-1].groupdict() if matches else None
+                        summary = self.native_test_summary(command.stdout, command.stderr)
                         proved = (
                             bool(summary)
-                            and int(summary["tests"]) > 0
-                            and int(summary["failed"]) == 0
-                            and int(summary["errors"]) == 0
+                            and summary["tests"] > 0
+                            and summary["failed"] == 0
+                            and summary["errors"] == 0
                         )
                         layer = {
                             "status": "passed" if command.exit_code == 0 and proved else "failed",
                             "passed": command.exit_code == 0 and proved,
                             "verified": proved,
-                            "summary": {key: int(value) for key, value in summary.items()} if summary else None,
+                            "summary": summary,
                             "command": command.model_dump(mode="json"),
                             "error": None if summary else "Odoo test summary was not found; native tests cannot be claimed as passed.",
                         }

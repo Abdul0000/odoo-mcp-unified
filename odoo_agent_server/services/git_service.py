@@ -357,7 +357,11 @@ class GitService:
             return CommandResult(command=["git", "revert", sha], cwd=str(project), exit_code=2, stderr="Unsafe or empty SHA for revert.")
         return self._run(["git", "revert", "--no-edit", sha], project, timeout_seconds)
 
-    def push(self, project_path: str, remote: str = "origin", branch: str | None = None, set_upstream: bool = True, timeout_seconds: int = 120, *, verified_sha: str | None = None) -> CommandResult:
+    def push_urls(self, project_path: str, remote: str) -> tuple[str, ...]:
+        result = self._run(["git", "remote", "get-url", "--push", "--all", "--", remote], self._project(project_path), 20)
+        return tuple(result.stdout.splitlines()) if result.exit_code == 0 else ()
+
+    def push(self, project_path: str, remote: str = "origin", branch: str | None = None, set_upstream: bool = True, timeout_seconds: int = 120, *, verified_sha: str | None = None, expected_push_urls: tuple[str, ...] | None = None) -> CommandResult:
         project = self._project(project_path)
         if not branch:
             branch_result = self.current_branch(project_path)
@@ -376,13 +380,16 @@ class GitService:
 
         command = ["git", "push"]
         source = verified_sha or "HEAD"
-        if verified_sha:
-            command.extend(["--", remote, f"{verified_sha}:refs/heads/{branch}"])
+        target_ref = f"refs/heads/{branch.removeprefix('refs/heads/')}" if verified_sha else branch
+        if verified_sha and expected_push_urls is None:
+            command.extend(["--", remote, f"{source}:{target_ref}"])
         elif set_upstream:
-            command.extend(["-u", remote, f"HEAD:{branch}"])
+            command.extend(["-u", "--", remote, f"{source}:{target_ref}"])
         else:
-            command.extend([remote, f"HEAD:{branch}"])
+            command.extend(["--", remote, f"{source}:{target_ref}"])
         with RepoLockService().locked(str(project), owner="git.push", timeout_seconds=min(timeout_seconds, 120)):
+            if expected_push_urls is not None and self.push_urls(str(project), remote) != expected_push_urls:
+                return CommandResult(command=["git", "push"], cwd=str(project), exit_code=2, stderr="Push destination changed. Resolve the target and retry.")
             from .execution_service import git
             tracking = f"refs/remotes/{remote}/{branch}"
             try:

@@ -7,14 +7,15 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter
 
 from ..auth import AuthDependency
 from ..config import settings
-from ..schemas import ApprovalRecord, ApprovalStatus, BaseProjectRequest, CommandResult, GitCommitRequest, GitDiffRequest, GitPushRequest, JobRecord, JobStatus, JobStep
+from ..schemas import BaseProjectRequest, CommandResult, GitCommitRequest, GitDiffRequest, GitPushRequest, JobRecord, JobStatus, JobStep
 from ..services.approval_service import ApprovalService
 from ..services.background_executor import submit_background
 from ..services.git_service import GitService
+from ..services.github_commit_service import is_github_remote
 from ..services.odoosh_service import OdooShService
 from ..services.client_resolver_service import ClientResolverService
 from ..services.store_service import JsonStore
@@ -298,30 +299,6 @@ def _append_auto_upgrade_note(result: CommandResult, module_name: str, job_id: s
     return result.model_copy(update={"stdout": stdout, "exit_code": 2})
 
 
-def _ensure_protected_branch_approval(branch: str | None, approval_id: str | None) -> bool:
-    if not _is_protected_branch(branch):
-        return False
-    store = JsonStore()
-    if not approval_id:
-        record = store.create_approval(ApprovalRecord(action="git.push", summary=f"Push protected branch {branch}", payload_preview={"branch": branch}))
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "approval_required": True,
-                "approval_id": record.id,
-                "action": "git.push",
-                "message": "Protected branch push requires explicit git.push approval.",
-            },
-        )
-    record = store.get_approval(approval_id)
-    if record.action != "git.push":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Approval {approval_id} is for {record.action}, not git.push")
-    if record.status != ApprovalStatus.approved:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Approval {approval_id} is {record.status.value}, not approved")
-    store.set_approval_status(approval_id, ApprovalStatus.running, reason="Protected branch push started")
-    return True
-
-
 @router.post("/status", response_model=CommandResult)
 def git_status(payload: BaseProjectRequest) -> CommandResult:
     _require_explicit_client_when_multiclient(payload, "git.status")
@@ -360,25 +337,46 @@ def git_push(payload: GitPushRequest) -> CommandResult:
     blocked = safe_deploy_command_block("git.push", project_path=payload.project_path)
     if blocked:
         return blocked
+    git = GitService()
     branch = payload.branch
     if branch is None:
-        branch_result = GitService().current_branch(payload.project_path)
+        branch_result = git.current_branch(payload.project_path)
         if branch_result.exit_code == 0:
             branch = branch_result.stdout.strip()
-    protected_approval = _ensure_protected_branch_approval(branch, payload.approval_id)
     approval = ApprovalService()
-    if not protected_approval:
-        approval.ensure_allowed("git.push", payload.approval_id, payload.model_dump(exclude={"approval_id"}, mode="json"))
-    git = GitService()
+    approval_id = None
+    push_options = {}
+    if _is_protected_branch(branch):
+        push_urls = git.push_urls(payload.project_path, payload.remote)
+        push_options["expected_push_urls"] = push_urls
+        if not (push_urls and all(is_github_remote(url) for url in push_urls)):
+            head = git.head_sha(payload.project_path)
+            if head.exit_code != 0:
+                return head
+            sha = head.stdout.strip()
+            approval.ensure_allowed("git.push", payload.approval_id, {
+                "project_path": str(Path(payload.project_path).resolve()),
+                "branch": branch,
+                "remote": payload.remote,
+                "push_urls_sha256": hashlib.sha256(json.dumps(push_urls).encode()).hexdigest(),
+                "commit": sha,
+            }, force=True)
+            approval_id = payload.approval_id
+            push_options["verified_sha"] = sha
     push_started_epoch = int(time.time())
     changed_result = git.head_changed_files(payload.project_path)
     changed_paths = [line.strip().replace("\\", "/") for line in (changed_result.stdout if changed_result.exit_code == 0 else "").splitlines() if line.strip()]
-    result = git.push(payload.project_path, payload.remote, payload.branch, payload.set_upstream, payload.timeout_seconds)
-    approval.finalize_command(payload.approval_id, result.exit_code, "git.push succeeded", "git.push failed")
+    try:
+        result = git.push(payload.project_path, payload.remote, branch if push_options else payload.branch,
+                          payload.set_upstream, payload.timeout_seconds, **push_options)
+    except Exception:
+        approval.mark_failed(approval_id)
+        raise
+    approval.finalize_command(approval_id, result.exit_code, "git.push succeeded", "git.push failed")
     JsonStore().log_audit("git.push", "ok" if result.exit_code == 0 else "failed", branch or "current", {"remote": payload.remote})
     if result.exit_code == 0:
         sha_result = git.head_sha(payload.project_path)
-        pushed_sha = sha_result.stdout.strip() if sha_result.exit_code == 0 else ""
+        pushed_sha = push_options.get("verified_sha") or (sha_result.stdout.strip() if sha_result.exit_code == 0 else "")
         expected_hashes = _push_file_hashes(payload.project_path, changed_result.stdout if changed_result.exit_code == 0 else "")
         module_names = _module_names_from_paths(payload.project_path, changed_paths)
         JsonStore().save_session_state({

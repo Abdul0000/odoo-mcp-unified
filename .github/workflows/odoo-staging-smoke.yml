@@ -1,0 +1,39 @@
+name: Odoo.sh staging smoke
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: odoo-staging-smoke
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    environment: odoo-staging
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Verify deployed source and run native addon tests
+        env:
+          ODOO_AGENT_STATE_DIR: ${{ runner.temp }}/odoosh-smoke-state
+          ODOO_CLIENTS: ${{ secrets.ODOO_STAGING_CLIENTS }}
+          STAGING_CLIENT: ${{ vars.ODOO_STAGING_CLIENT }}
+          STAGING_DATABASE: ${{ vars.ODOO_STAGING_DATABASE }}
+          STAGING_ADDON: ${{ vars.ODOO_STAGING_ADDON }}
+          STAGING_EXPECTED_SHA: ${{ vars.ODOO_STAGING_EXPECTED_SHA }}
+        run: |
+          set -o pipefail
+          python -m deploy.odoosh_staging_smoke | tee odoo-staging-evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: odoo-staging-evidence
+          path: odoo-staging-evidence.json

@@ -99,15 +99,27 @@ def _urllib_transport(method: str, url: str, headers: dict[str, str], body: byte
         return 599, {}, {"message": f"network error: {exc}"}
 
 
-_REPO_RE = re.compile(r"(?:github\.com[:/])(?P<owner>[^/\s]+)/(?P<repo>[^/\s]+?)(?:\.git)?/?$")
+_REPO_PATH = re.compile(r"/?(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+?)(?:\.git)?/?$", re.ASCII)
 
 
 def parse_repo(url: str) -> tuple[str, str]:
-    cleaned = re.sub(r"https://[^@/]+@", "https://", (url or "").strip())
-    m = _REPO_RE.search(cleaned)
-    if not m:
+    url = (url or "").strip()
+    if "://" not in url:
+        url = re.sub(r"^(?:git@)?github\.com:", "ssh://github.com/", url, flags=re.IGNORECASE)
+    parsed = urllib.parse.urlsplit(url)
+    hosts = {"github.com", "ssh.github.com"} if parsed.scheme == "ssh" else {"github.com"}
+    match = _REPO_PATH.fullmatch(parsed.path)
+    if parsed.scheme not in {"https", "http", "ssh", "git"} or parsed.hostname not in hosts or not match:
         raise ValueError("not a github.com repository URL (the GitHub API engine needs one)")
-    return m.group("owner"), m.group("repo")
+    return match.group("owner"), match.group("repo")
+
+
+def is_github_remote(url: str) -> bool:
+    try:
+        parse_repo(url)
+    except ValueError:
+        return False
+    return True
 
 
 @dataclass

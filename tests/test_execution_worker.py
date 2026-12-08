@@ -454,6 +454,37 @@ def test_mcp_publish_approval_is_structured_and_resumes_exact_request(execution,
     assert subprocess.check_output(["git", "--git-dir", str(bare), "show", "staging:feature.py"], text=True) == "VALUE = 42\n"
 
 
+@pytest.mark.parametrize("reject", [False, True])
+def test_verified_github_publish_uses_provider_branch_rules(execution, monkeypatch, reject):
+    from odoo_agent_server.services import execution_service
+
+    service, ws, source, bare = execution
+    service.files(WorkspaceFiles(workspace_id=ws, operation="write", path="feature.py", content="VALUE = 42\n"))
+    verify(service, ws, monkeypatch)
+    monkeypatch.setattr(settings, "require_approval", True)
+    monkeypatch.setattr(settings, "protected_branches_raw", "staging")
+    github = "https://github.com/acme/addons.git"
+    for checkout in [source, service.root(ws)]:
+        subprocess.run(["git", "remote", "set-url", "origin", github], cwd=checkout, check=True)
+    git = execution_service.git
+
+    def fixture_git(args, cwd, **kwargs):
+        if github in args:
+            if reject and args[0] == "push":
+                raise HTTPException(409, "GitHub rejected the push: branch rules require a pull request")
+            args = [str(bare) if arg == github else arg for arg in args]
+        return git(args, cwd, **kwargs)
+
+    monkeypatch.setattr(execution_service, "git", fixture_git)
+    request = WorkspacePublish(workspace_id=ws, message="Verified feature", request_id="github-publish")
+    if reject:
+        with pytest.raises(HTTPException, match="branch rules require a pull request"):
+            service.publish(request)
+    else:
+        assert service.publish(request)["pushed"]
+    assert not execution_service.ApprovalService().store.list_approvals()
+
+
 def test_agent_checkpoint_continuation_and_budget(execution, monkeypatch):
     service, ws, _, _ = execution
     monkeypatch.setattr(settings, "agent_api_key", "test-key")

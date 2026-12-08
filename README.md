@@ -94,7 +94,7 @@ plain dict have no `outputSchema` entry, which is valid per the MCP spec.
 - `POST /git/commit`
 - `POST /git/push`
 
-`/git/push` defaults to the current branch and pushes `HEAD:<current_branch>` to avoid wrong-branch pushes. Protected branches such as `main`, `master`, `production`, `prod`, and `live` always require a real single-use `git.push` approval, even if global approval mode is disabled.
+`/git/push` defaults to the current branch and validates the configured checkout target. For GitHub, the token's permissions and GitHub branch rules govern the push, including on `main` and `master`. Other destinations still require a single-use approval for protected pushes.
 
 ### Odoo.sh tools
 
@@ -131,7 +131,7 @@ Navigates Odoo pages through an external Chrome DevTools Protocol browser and re
 - `GET /jobs/{job_id}`
 - `GET /jobs/audit/events`
 
-Tool calls run without extra server approval by default (`ODOO_AGENT_REQUIRE_APPROVAL=false`). Set the flag to `true` to enable configured mutation approvals. Protected branch pushes still require explicit approval. The policy can cover:
+Tool calls run without extra server approval by default (`ODOO_AGENT_REQUIRE_APPROVAL=false`). Set the flag to `true` to enable configured mutation approvals. Protected pushes to providers other than GitHub still require explicit approval. The policy can cover:
 
 ```text
 repo.write
@@ -315,7 +315,7 @@ curl -X POST http://localhost:8080/workflow/full-verify \
 
 ## Approval-free tool execution
 
-This build removes approval blocking for MCP tools. Do not pass `approval_id`; listed tools such as `repo_apply_patch_atomic`, `git_commit`, `git_push`, `odoo_module_deploy`, `odoosh_module_update`, and `workflow_safe_deploy_module` execute directly when the API token and path guardrails allow the request.
+Routine source edits, local commits, and GitHub pushes omit `approval_id`. Connector approval rules for other protected pushes and configured deploy or record operations apply independently.
 
 ## Production rules
 
@@ -368,7 +368,7 @@ runtime tool approval descriptors
 failed full-verify job/audit persistence
 ```
 
-Protected branches such as `main`, `master`, `production`, `prod`, and `live` always require a real approved `git.push` approval record, even when global approval gating is disabled.
+The connector sends GitHub pushes without an approval record, including on protected branch names. GitHub may require a pull request or reject the push according to its branch rules. Deploy approvals and source verification apply independently.
 
 ## Full MCP conversion
 
@@ -580,7 +580,7 @@ Both use the same Odoo.sh SSH / HTTPS JSON-RPC transport as `odoo_search_read`.
 - The old `Authorization: Bearer ODOO_AGENT_API_TOKEN` still works for REST/OpenAPI Actions.
 - OAuth access tokens also work for `/mcp`, `/tools/list`, and protected APIs.
 - `WWW-Authenticate` now advertises protected-resource metadata when an unauthenticated MCP request is made.
-- Approval gating is disabled; write tools like `git_push`, `repo_apply_patch_atomic`, and module updates execute directly after authentication.
+- GitHub branch rules govern GitHub pushes. Connector path, client, and verification checks still apply.
 - Rotate `ODOO_AGENT_API_TOKEN` if it was pasted anywhere public.
 
 ## Safe Odoo.sh deployment workflow
@@ -743,8 +743,8 @@ each `ws_edit` ~4-5 calls (only the compacted journal is checkpointed; file byte
 is never uploaded twice); a `ws_commit` on an unmoved branch does no tree walk and no trailer lookup. Connections are kept alive.
 
 Settings: `ODOO_AGENT_WS_CHECKPOINT_MODE` (`async` default: edits return immediately, a background thread persists the journal;
-`sync` persists before returning), `ODOO_AGENT_WS_PROTECTED_BRANCHES` (default `main,master,production,prod,live`; pushing there is blocked,
-use a feature branch), `ODOO_AGENT_WS_AUTOCHECKPOINT`, `ODOO_AGENT_TOON_OUTPUT` (`auto` | `all` | `off`).
+`sync` persists before returning), `ODOO_AGENT_WS_PROTECTED_BRANCHES` (protected branch names for providers other than GitHub),
+`ODOO_AGENT_WS_AUTOCHECKPOINT`, `ODOO_AGENT_TOON_OUTPUT` (`auto` | `all` | `off`).
 
 `ws_*` do not require the heavy `client_check` Odoo validation (that state lives in `/tmp` and is lost on every
 Render spin-down); they only touch GitHub with the client's own token. The deploy proof that follows
@@ -950,3 +950,9 @@ partial registry query is marked incomplete and is never interpreted as proof
 that a model or module is absent. Registry presence confirms metadata only,
 not method execution. The scan is bounded to 250 models, 3,000 fields, and 150
 modules. Omitting client_name keeps the analysis static-only.
+
+## Optional Odoo.sh staging smoke
+
+Use the **Odoo.sh staging smoke** GitHub workflow with the `odoo-staging` environment. Set the `ODOO_STAGING_CLIENTS` secret to an `ODOO_CLIENTS` JSON list containing the dedicated `environment=test` entry and its Odoo.sh SSH credentials. Set environment variables `ODOO_STAGING_CLIENT`, `ODOO_STAGING_DATABASE`, `ODOO_STAGING_ADDON`, and `ODOO_STAGING_EXPECTED_SHA`. Pin the full addon repository SHA that the staging build should expose and use a disposable database with a representative addon containing Odoo-native tests.
+
+Run the smoke workflow manually when you need evidence from a real Odoo.sh build. It checks the deployed SHA before and after the addon upgrade, runs the addon’s ORM tests, and publishes the verified commit and test counts. Keep this workflow optional in repository branch rules. Update the expected SHA when advancing the fixture build.

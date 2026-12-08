@@ -10,7 +10,7 @@ EXECUTION_TOOLS = {
     "execution.task_plan": (TaskPlan, "Declare typed verification layers/commands and optional skills. Plans may be strengthened; current-tree checks prove only their declared scope. ORM requires a configured runtime.", False),
     "execution.workspace_status": (WorkspaceStatus, "Read source verification (full) or metadata only (progress). Deployment needs separate Odoo proof.", True),
     "execution.files": (WorkspaceFiles, "List/read/search/diff or edit task files. Batch edits support exact replace/write/rename/delete with prevalidation and rollback. Existing edits require expected_sha256.", False),
-    "execution.publish": (WorkspacePublish, "Queue verified commit/push; poll execution_status(operation_id). push=false completes local commit without a follow-up push; push=true confirms remote SHA. Deployment is separate. May require approval.", False),
+    "execution.publish": (WorkspacePublish, "Queue verified commit/push; poll execution_status(operation_id). push=false completes local commit without a follow-up push; push=true confirms remote SHA. GitHub enforces its branch rules directly. Protected pushes to other providers may require approval. Deployment is separate.", False),
     "execution.process_start": (ProcessStart, "Queue argv in the task container: no network or credentials. Returns process_id, not a completed result.", False),
     "execution.process_poll": (ProcessPoll, "Read bounded command logs by byte offset and terminal exit status.", True),
     "execution.process_input": (ProcessInput, "Send bounded stdin to a queued/running command; eof closes input.", False),
