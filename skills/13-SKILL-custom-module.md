@@ -147,12 +147,8 @@ access_my_module_record_line_user,my.module.record.line.user,model_my_module_rec
         </header>
         <sheet>
           <group>
-            <group>
-              <field name="name"/>
-            </group>
-            <group>
-              <field name="partner_id"/>
-            </group>
+            <field name="name"/>
+            <field name="partner_id"/>
           </group>
           <notebook>
             <page string="Lines">

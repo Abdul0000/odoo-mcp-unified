@@ -89,11 +89,20 @@ Prefer stable semantic selectors:
 
 ### Form layout for normal fields
 
-For normal fields in Odoo form views, wrap each pair of column `<group>`
-elements in its own parent `<group>`. If more columns are needed, repeat the
-parent group as a sibling for the next pair. Every column must be inside a
-parent group, with exactly two inner groups per parent. If the final pair has
-fields in only one column, keep the second group empty.
+For a form section with four or fewer normal fields, place the fields directly
+inside one `<group>`.
+
+```xml
+<group>
+    <field name="name"/>
+    <field name="partner_id"/>
+</group>
+```
+
+For a section with five or more normal fields, wrap each pair of column
+`<group>` elements in its own parent `<group>`. Repeat the parent group as
+a sibling for each additional pair. Keep two inner groups per parent. If the
+final pair has fields in only one column, keep its second group empty.
 
 ```xml
 <group>
