@@ -25,6 +25,22 @@ For complex or interrupted work, retain a compact decision record in the existin
 
 Keep this to useful facts and decisions, not a private reasoning transcript. Do not require a new tool, user approval or user-facing plan for clear tasks. Revisit settled decisions only when new evidence changes them.
 
+## Practical judgment
+
+- Start from what the user needs to see or do in Odoo. Reuse the existing
+  model, action, view, or workflow when it already fits the requirement.
+- Follow the nearest working example in the same addon for routine choices
+  such as wording, field placement, and ordering. If the choice is easy to
+  reverse and the source gives a reasonable default, proceed and mention any
+  assumption that affects the result.
+- Ask when different answers would change a business rule, data access, or
+  production behavior. For example, confirm whether a billing rule uses the
+  invoice date or the payment date when neither the request nor the source
+  establishes it.
+- Keep a small request small. Adding an existing field to a form usually
+  calls for a focused view change. Add model logic, tests, or configuration
+  only when needed for the requested behavior or its verification.
+
 ## Worked Odoo examples
 
 These illustrate decisions, not installed API definitions or mandatory files. Verify the selected version and owning source before using any symbol.

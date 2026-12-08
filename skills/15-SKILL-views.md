@@ -124,8 +124,11 @@ final pair has fields in only one column, keep its second group empty.
 </group>
 ```
 
-When extending a form with these columns already in place, insert fields in
-the appropriate existing inner group using a stable XPath.
+Group fields by how users work. Keep related values together, such as partner
+and contact details or start and end dates. Order them for the user's workflow.
+When extending an existing form, use a stable XPath to place the field near
+its peers. Preserve the surrounding layout when the request only adds or moves
+a field. Apply the grouping rule when creating or reorganizing a section.
 
 ### View types and checks
 

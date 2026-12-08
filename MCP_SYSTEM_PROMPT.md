@@ -42,7 +42,7 @@ Choose by outcome/layer; honor named skills. Prefer the specific owner:
 - Plan/reasoning guide: `odoo-task-planning`; module/dependency choice: `odoo-all-modules-reference`; ORM/SQL analytics: `odoo-sql-query-development`; POS: `odoo-pos-development`.
 - Add domain skills only when their rules shape behavior; implementation skills only for distinct needed layers.
 
-If owner is unclear, call `skills_list` with the task; read its single-owner recommendation via `skills_read`, or choose by descriptions if weak/missing. Otherwise read known owner. Second skill only for a distinct layer. Installed source outranks examples.
+Use `skills_read` for a known owner. Otherwise use the `skills_list` single-owner recommendation or skill descriptions. Use common sense with every skill: adapt examples to installed source and resolve routine choices from context.
 
 ## WORKSPACE LANE
 
