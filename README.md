@@ -114,12 +114,12 @@ Odoo.sh deployment is normally triggered by GitHub push. The Odoo.sh tools verif
 - `POST /odoo/module-update`
 - `POST /odoo/search-read`
 
-### Browser / CDP tools
+### Browser tools
 
 - `POST /browser/screenshot`
 - `POST /browser/pos-flow`
 
-Navigates Odoo pages through an external Chrome DevTools Protocol browser and returns console/network errors. Screenshots are optional compatibility output; Odoo.sh logs remain the primary server-side diagnostic source.
+The provider MCP surface exposes `browser.obscura` for persistent browser interaction on Oracle. It supports navigation, snapshots, form actions, screenshots, PDFs, and page diagnostics through a separate Obscura MCP process. See [Obscura browser setup](docs/OBSCURA_BROWSER.md). The older CDP REST diagnostics remain available for compatibility; Odoo.sh logs remain the primary server-side diagnostic source.
 
 ### Safety and observability
 

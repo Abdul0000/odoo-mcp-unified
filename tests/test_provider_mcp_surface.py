@@ -9,7 +9,7 @@ from odoo_agent_server.routers.mcp import provider_tool_names_safe
 from odoo_agent_server.schemas import OdooCodeChangeRequest, OdooCodeFileChange
 
 _PROVIDER_TOOLS = {
-    "browser_extension",
+    "browser_obscura",
     "ws_open",
     "ws_status",
     "ws_outline",
@@ -250,7 +250,7 @@ def test_provider_tool_contract_stays_within_context_budget(monkeypatch, executi
     monkeypatch.setattr(settings, "agent_model", None)
 
     tools = _mcp_tools_list()
-    # Includes one scoped Chrome relay descriptor; action details are validated server-side.
+    # Includes one scoped Obscura descriptor; action details are validated server-side.
     # The read-only Odoo.sh log and diagnostics tools add a small bounded
     # schema footprint to the MCP contract.
     assert len(json.dumps(tools, ensure_ascii=False)) < 84_000

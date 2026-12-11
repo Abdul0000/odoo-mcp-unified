@@ -9072,8 +9072,12 @@ _TOOL_DESCRIPTORS.extend(
 
 from ..browser_extension_schemas import BrowserExtensionRequest
 from ..services.browser_extension_service import BrowserExtensionService
+from ..browser_obscura_schemas import BrowserObscuraRequest
+from ..services.browser_obscura_service import BrowserObscuraService
 _TOOL_INPUT_MODELS['browser.extension'] = BrowserExtensionRequest
 _TOOL_DESCRIPTORS.append(ToolDescriptor(name='browser.extension', description='Control paired logged-in Chrome client tabs. Start status/tabs/snapshot; use snapshot refs for actions; poll command_id. UI evidence is separate from database correctness.', read_only=False))
+_TOOL_INPUT_MODELS['browser.obscura'] = BrowserObscuraRequest
+_TOOL_DESCRIPTORS.append(ToolDescriptor(name='browser.obscura', description='Control the persistent Oracle Obscura browser. Call browser_navigate, then browser_snapshot; use browser_* actions and a stable request_id for actions. UI evidence is separate from Odoo database correctness.', read_only=False))
 
 _TOOL_INPUT_MODELS.update({name:spec[0] for name,spec in _TASK_TOOLS.items()})
 _TOOL_DESCRIPTORS.extend(ToolDescriptor(name=name,description=spec[1],read_only=spec[2]) for name,spec in _TASK_TOOLS.items())
@@ -9116,6 +9120,8 @@ async def _dispatch_inner(name: str, args: dict) -> object:
         return await dispatch_task(name, args, _dispatch)
     if name == 'browser.extension':
         return await BrowserExtensionService().dispatch(BrowserExtensionRequest.model_validate(args))
+    if name == 'browser.obscura':
+        return await BrowserObscuraService().dispatch(BrowserObscuraRequest.model_validate(args))
     if name in EXECUTION_TOOLS:
         return await asyncio.to_thread(dispatch_execution, name, args)
     if name.startswith("ws."):

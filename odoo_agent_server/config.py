@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     claude_agent_model: str | None = Field(default=None, alias="ODOO_AGENT_CLAUDE_MODEL")
     screenshot_dir: str = Field(default="/tmp/odoo_agent_screenshots", alias="ODOO_AGENT_SCREENSHOT_DIR")
     cdp_url: str | None = Field(default=None, alias="ODOO_AGENT_CDP_URL")
+    obscura_mcp_url: str | None = Field(default=None, alias="ODOO_AGENT_OBSCURA_MCP_URL")
 
     client_checkout_timeout_seconds: int = Field(default=900, ge=30, le=1800, alias="ODOO_AGENT_CLIENT_CHECKOUT_TIMEOUT_SECONDS")
 

@@ -134,17 +134,46 @@ def test_disconnect_keeps_uncertain_mutation_and_expiry_prevents_replay(relay):
         svc.poll('Alpha', result['command_id'])
 
 
-def test_native_mcp_screenshot_image_is_not_dumped_into_text(relay):
-    _, pair, client = relay
-    with client.websocket_connect('/browser-extension/connect', headers={'Origin': 'chrome-extension://' + EXT}) as ws:
-        authenticate(ws, pair)
-        result = call(client, 'screenshot', arguments={'tab_id': 12})
-        command = ws.receive_json()
-        data = base64.b64encode(b'\xff\xd8test-jpeg').decode()
-        finish(ws, command, {'image': {'mimeType': 'image/jpeg', 'data': data}})
-        response = client.post('/mcp', headers={'Authorization': 'Bearer ' + settings.api_token}, json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'browser_extension', 'arguments': {'client_name': 'Alpha', 'action': 'poll', 'command_id': result['command_id']}}}).json()['result']
-        assert any(block['type'] == 'image' and block['data'] == data for block in response['content'])
-        assert data not in response['content'][0]['text'] and data not in json.dumps(response['structuredContent'])
+def test_obscura_mcp_screenshot_image_is_not_dumped_into_text(tmp_path, monkeypatch):
+    from odoo_agent_server.services.browser_obscura_service import BrowserObscuraService
+
+    monkeypatch.setattr(settings, 'state_dir', str(tmp_path / 'state'))
+    monkeypatch.setattr(settings, 'obscura_mcp_url', 'http://127.0.0.1:3000/mcp')
+    data = base64.b64encode(b'png-test').decode()
+    monkeypatch.setattr(BrowserObscuraService, '_call', staticmethod(lambda *args: {
+        'status': 'ok', 'text': '', 'image': {'mimeType': 'image/png', 'data': data},
+        'success_allowed': True, 'evidence_scope': 'browser_ui_only', 'source': 'obscura',
+    }))
+    with TestClient(app) as client:
+        response = client.post('/mcp', headers={'Authorization': 'Bearer ' + settings.api_token}, json={
+            'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+            'params': {'name': 'browser_obscura', 'arguments': {'action': 'browser_screenshot'}},
+        }).json()['result']
+    assert any(block['type'] == 'image' and block['data'] == data for block in response['content'])
+    assert data not in response['content'][0]['text'] and data not in json.dumps(response['structuredContent'])
+
+
+def test_obscura_mutation_receipt_prevents_replay(tmp_path, monkeypatch):
+    import asyncio
+    from odoo_agent_server.browser_obscura_schemas import BrowserObscuraRequest
+    from odoo_agent_server.services.browser_obscura_service import BrowserObscuraService
+
+    monkeypatch.setattr(settings, 'state_dir', str(tmp_path / 'state'))
+    monkeypatch.setattr(settings, 'obscura_mcp_url', 'http://127.0.0.1:3000/mcp')
+    calls = []
+
+    def fake_call(endpoint, action, arguments):
+        calls.append(action)
+        return {'status': 'ok', 'text': 'clicked', 'success_allowed': False}
+
+    monkeypatch.setattr(BrowserObscuraService, '_call', staticmethod(fake_call))
+    service = BrowserObscuraService()
+    request = BrowserObscuraRequest(action='browser_click', arguments={'ref': 'e1-1'}, request_id='click-once-001')
+    assert asyncio.run(service.dispatch(request))['status'] == 'ok'
+    assert asyncio.run(service.dispatch(request))['text'] == 'clicked'
+    assert calls == ['browser_click']
+    with pytest.raises(HTTPException, match='different browser arguments'):
+        asyncio.run(service.dispatch(BrowserObscuraRequest(action='browser_click', arguments={'ref': 'e1-2'}, request_id='click-once-001')))
 
 
 def test_extension_download_contains_only_fixed_packaged_assets(relay):

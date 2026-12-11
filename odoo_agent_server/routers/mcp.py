@@ -664,7 +664,7 @@ _PROVIDER_TOOL_NAMES = {
 # workflow, the workspace lane, polling, and discovery, and drops tools that are
 # only useful for manual REST/debug flows.
 from ..execution_tools import EXECUTION_TOOLS
-_PROVIDER_TOOL_NAMES.add('browser.extension')
+_PROVIDER_TOOL_NAMES.add('browser.obscura')
 _PROVIDER_TOOL_NAMES.update(EXECUTION_TOOLS)
 from .tools import _TASK_TOOLS
 _PROVIDER_TOOL_NAMES.update(_TASK_TOOLS)
@@ -709,12 +709,12 @@ _PROVIDER_TOOL_NAMES_MINIMAL = {
 
 # Backward-compatible names retained for tests/imports; all provider routes use
 # the same minimal flow.
-_PROVIDER_TOOL_NAMES_MINIMAL.add('browser.extension')
+_PROVIDER_TOOL_NAMES_MINIMAL.add('browser.obscura')
 _PROVIDER_TOOL_NAMES_MINIMAL.update(EXECUTION_TOOLS)
 _PROVIDER_TOOL_NAMES_MINIMAL.update(_TASK_TOOLS)
 _TASK_PROFILE_TOOL_NAMES = set(_TASK_TOOLS) | {
     "connector.health", "client.check", "workflow.agent_instructions",
-    "skills.list", "skills.read", "artifacts.read", "approvals.approve", "browser.extension", "jobs.get",
+    "skills.list", "skills.read", "artifacts.read", "approvals.approve", "browser.obscura", "jobs.get",
 }
 _READ_PROFILE_TOOL_NAMES = {
     "connector.health", "client.check", "workflow.agent_instructions", "skills.list", "skills.read",
@@ -768,7 +768,7 @@ _PROVIDER_COMPACT_TOOL_DESCRIPTIONS = {
     'execution.process_poll': 'Read bounded command output and exit status.',
     'execution.process_input': 'Send bounded stdin; eof closes input.',
     'execution.process_cancel': 'Cancel command and its container.',
-    "browser.extension": "Use paired Chrome. Poll by command ID; compare two screenshot receipts.",
+    "browser.obscura": "Use persistent Oracle Obscura. Navigate, snapshot, then act with a stable request_id; re-snapshot after changes.",
     "task.open": "Pin client/target. Use sdlc for approved intent/design links with an accepted_plan.",
     "task.run": "Run the next task step, including repository review handoff. Supply tool/arguments for edits.",
     "task.status": "Reconcile task proof read-only.",
@@ -1259,6 +1259,12 @@ async def call_tool_result(name: str, arguments: dict[str, Any], profile: str | 
         else:
             result = await _dispatch(internal_name, arguments)
         image_content = None
+        resource_content = None
+        if internal_name == "browser.obscura" and isinstance(result, dict):
+            media = result.pop("image", None)
+            if media:
+                image_content = {"type": "image", "mimeType": media["mimeType"], "data": media["data"]}
+            resource_content = result.pop("resource", None)
         if internal_name == "browser.extension" and isinstance(result, dict) and isinstance(result.get("result"), dict):
             media = result["result"].pop("image", None)
             if media:
@@ -1286,7 +1292,7 @@ async def call_tool_result(name: str, arguments: dict[str, Any], profile: str | 
         # Compatibility profiles also receive bounded structuredContent with artifact refs.
         text = _cap_text(text, max_chars=(30000 if internal_name.startswith("ws.") else 12000) if profile in {"provider", "claude", "chatgpt", "grok", "qwen"} else 24000)
         return {
-            "content": [{"type": "text", "text": text}] + ([image_content] if image_content else []),
+            "content": [{"type": "text", "text": text}] + ([image_content] if image_content else []) + ([resource_content] if resource_content else []),
             "structuredContent": structured,
             "isError": False,
         }
