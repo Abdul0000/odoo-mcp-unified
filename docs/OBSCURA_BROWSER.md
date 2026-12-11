@@ -6,7 +6,7 @@ The provider MCP browser tool is `browser.obscura`. It forwards supported browse
 
 Install the official Linux x86-64 release as `/usr/local/bin/obscura` and verify `obscura --version`. Create an unprivileged `obscura` service user, copy `deploy/obscura-mcp.service` to `/etc/systemd/system/`, then enable and start it. The unit binds MCP to `127.0.0.1:3000`, runs under its own account, and stores cookies and localStorage in `/var/lib/obscura`. Its profile must remain owner-only because cookies are login credentials. Do not expose port 3000 to the Internet.
 
-Set `ODOO_AGENT_OBSCURA_MCP_URL=http://127.0.0.1:3000/mcp` in the API environment and restart the API. The connector accepts only a loopback HTTP MCP endpoint. The browser process has its own login, separate from the user's local Chrome. Navigate to Odoo and log in once through browser actions. Obscura persists cookies and localStorage across restarts; sessionStorage and IndexedDB are not persisted.
+Set `OBSCURA_MCP_TOKEN` (at least 32 random bytes) in `/etc/odoo-mcp/obscura-mcp.env`. Set `ODOO_AGENT_OBSCURA_MCP_URL=http://127.0.0.1:3000/mcp` and `ODOO_AGENT_OBSCURA_MCP_TOKEN` to the same token in the API environment, then restart both services. The connector accepts only a loopback HTTP MCP endpoint. The browser process has its own login, separate from the user's local Chrome. Navigate to Odoo and log in once through browser actions. Obscura persists cookies and localStorage across restarts; sessionStorage and IndexedDB are not persisted.
 
 ## Agent flow
 

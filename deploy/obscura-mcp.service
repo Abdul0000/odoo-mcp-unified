@@ -9,6 +9,7 @@ User=obscura
 Group=obscura
 StateDirectory=obscura
 StateDirectoryMode=0700
+EnvironmentFile=/etc/odoo-mcp/obscura-mcp.env
 UMask=0077
 ExecStart=/usr/local/bin/obscura --storage-dir /var/lib/obscura mcp --http --host 127.0.0.1 --port 3000
 Restart=always

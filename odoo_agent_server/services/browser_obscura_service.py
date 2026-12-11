@@ -98,7 +98,10 @@ class BrowserObscuraService:
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": action, "arguments": arguments}}, ensure_ascii=False).encode()
         if len(body) > 1_000_000:
             raise HTTPException(422, "Browser request is too large")
-        request = Request(endpoint, data=body, headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST")
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if settings.obscura_mcp_token:
+            headers["Authorization"] = f"Bearer {settings.obscura_mcp_token}"
+        request = Request(endpoint, data=body, headers=headers, method="POST")
         try:
             with build_opener(ProxyHandler({})).open(request, timeout=60) as response:
                 raw = response.read(12_000_001)
