@@ -20,6 +20,8 @@ Then call `browser_snapshot` with empty arguments; use the returned element refe
 
 Mutation receipts are bound to the exact action and arguments. Retrying the same `request_id` returns its saved result. If a request is interrupted, the connector reports `reconciliation_required`; inspect the page before taking another action. Raw cookies and storage export are deliberately unavailable through the connector. `browser_evaluate` requires functional operations to be enabled.
 
+Each `browser_screenshot` returns a `capture_id`. To compare two captures, call `browser_compare` with `before_capture_id` and `after_capture_id`. Capture records expire through the existing retention timer.
+
 ## Compatibility limit
 
 Obscura is an independent browser engine, not Chromium. Complex Odoo POS, OWL rendering, native media, and IndexedDB-heavy flows must be checked against a real Chrome run before treating Obscura output as equivalent. The legacy `/browser/screenshot` and `/browser/pos-flow` REST tools still use an operator-supplied CDP endpoint and are separate from the persistent Obscura MCP session.

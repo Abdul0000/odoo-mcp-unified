@@ -19,10 +19,10 @@ def compare_screenshots(before, after, *, noise_threshold=16):
     def decode(data):
         try:
             binary = base64.b64decode(data, validate=True)
-            if len(binary) > 2_000_000:
+            if len(binary) > 8_000_000:
                 raise ValueError
-            with Image.open(BytesIO(binary), formats=["JPEG"]) as image:
-                if image.width * image.height > 6_000_000:
+            with Image.open(BytesIO(binary), formats=["JPEG", "PNG"]) as image:
+                if image.width * image.height > 16_000_000:
                     raise ValueError
                 return image.convert("RGB")
         except (ValueError, OSError, Image.DecompressionBombError):

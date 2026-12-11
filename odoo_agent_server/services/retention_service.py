@@ -299,6 +299,8 @@ class RetentionService:
                     self.counts["sidecars"] += 1
         from .browser_extension_service import BrowserExtensionService
         self.counts["sidecars"] += BrowserExtensionService().cleanup(self.cutoff)
+        from .browser_obscura_service import BrowserObscuraService
+        self.counts["sidecars"] += BrowserObscuraService().cleanup(self.cutoff)
         return {"retention_seconds": min(172800, settings.history_retention_seconds), "removed": self.counts}
 
 

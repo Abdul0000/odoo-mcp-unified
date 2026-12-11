@@ -135,11 +135,15 @@ def test_disconnect_keeps_uncertain_mutation_and_expiry_prevents_replay(relay):
 
 
 def test_obscura_mcp_screenshot_image_is_not_dumped_into_text(tmp_path, monkeypatch):
+    from io import BytesIO
+    from PIL import Image
     from odoo_agent_server.services.browser_obscura_service import BrowserObscuraService
 
     monkeypatch.setattr(settings, 'state_dir', str(tmp_path / 'state'))
     monkeypatch.setattr(settings, 'obscura_mcp_url', 'http://127.0.0.1:3000/mcp')
-    data = base64.b64encode(b'png-test').decode()
+    buffer = BytesIO()
+    Image.new('RGB', (2, 2), 'red').save(buffer, format='PNG')
+    data = base64.b64encode(buffer.getvalue()).decode()
     monkeypatch.setattr(BrowserObscuraService, '_call', staticmethod(lambda *args: {
         'status': 'ok', 'text': '', 'image': {'mimeType': 'image/png', 'data': data},
         'success_allowed': True, 'evidence_scope': 'browser_ui_only', 'source': 'obscura',
@@ -151,6 +155,8 @@ def test_obscura_mcp_screenshot_image_is_not_dumped_into_text(tmp_path, monkeypa
         }).json()['result']
     assert any(block['type'] == 'image' and block['data'] == data for block in response['content'])
     assert data not in response['content'][0]['text'] and data not in json.dumps(response['structuredContent'])
+    capture_id = response['structuredContent']['capture_id']
+    assert BrowserObscuraService()._compare({'before_capture_id': capture_id, 'after_capture_id': capture_id})['comparison'] == 'unchanged'
 
 
 def test_obscura_mutation_receipt_prevents_replay(tmp_path, monkeypatch):
