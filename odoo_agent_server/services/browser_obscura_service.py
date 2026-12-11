@@ -34,6 +34,7 @@ WRITE_ACTIONS = {
     "browser_evaluate",
 }
 ALLOWED_ACTIONS = READ_ACTIONS | WRITE_ACTIONS
+ACTION_ALIASES = {action.removeprefix("browser_"): action for action in ALLOWED_ACTIONS}
 
 
 class BrowserObscuraService:
@@ -135,7 +136,18 @@ class BrowserObscuraService:
         return output
 
     async def dispatch(self, payload: BrowserObscuraRequest) -> dict:
-        action = payload.action
+        if payload.action == "help":
+            return {
+                "status": "ok",
+                "success_allowed": True,
+                "source": "obscura",
+                "evidence_scope": "browser_ui_only",
+                "read_actions": sorted(READ_ACTIONS),
+                "write_actions": sorted(WRITE_ACTIONS),
+                "aliases": ACTION_ALIASES,
+                "usage": "Use action='navigate' with arguments={'url': 'https://...'} and a stable request_id, then action='snapshot' or 'screenshot'. Full browser_* names also work.",
+            }
+        action = ACTION_ALIASES.get(payload.action, payload.action)
         if action not in ALLOWED_ACTIONS:
             raise HTTPException(422, "Unsupported Obscura browser action")
         args = payload.arguments

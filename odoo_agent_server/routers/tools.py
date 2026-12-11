@@ -9077,7 +9077,7 @@ from ..services.browser_obscura_service import BrowserObscuraService
 _TOOL_INPUT_MODELS['browser.extension'] = BrowserExtensionRequest
 _TOOL_DESCRIPTORS.append(ToolDescriptor(name='browser.extension', description='Control paired logged-in Chrome client tabs. Start status/tabs/snapshot; use snapshot refs for actions; poll command_id. UI evidence is separate from database correctness.', read_only=False))
 _TOOL_INPUT_MODELS['browser.obscura'] = BrowserObscuraRequest
-_TOOL_DESCRIPTORS.append(ToolDescriptor(name='browser.obscura', description='Control the persistent Oracle Obscura browser. Call browser_navigate, then browser_snapshot; use browser_* actions and a stable request_id for actions. UI evidence is separate from Odoo database correctness.', read_only=False))
+_TOOL_DESCRIPTORS.append(ToolDescriptor(name='browser.obscura', description='Control the persistent Oracle Obscura browser. Call help to list actions; navigate needs arguments.url and request_id, then snapshot or screenshot. Full browser_* names also work. UI evidence is separate from Odoo database correctness.', read_only=False))
 
 _TOOL_INPUT_MODELS.update({name:spec[0] for name,spec in _TASK_TOOLS.items()})
 _TOOL_DESCRIPTORS.extend(ToolDescriptor(name=name,description=spec[1],read_only=spec[2]) for name,spec in _TASK_TOOLS.items())

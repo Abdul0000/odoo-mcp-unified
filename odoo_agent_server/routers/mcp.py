@@ -768,7 +768,7 @@ _PROVIDER_COMPACT_TOOL_DESCRIPTIONS = {
     'execution.process_poll': 'Read bounded command output and exit status.',
     'execution.process_input': 'Send bounded stdin; eof closes input.',
     'execution.process_cancel': 'Cancel command and its container.',
-    "browser.obscura": "Use persistent Oracle Obscura. Navigate, snapshot, then act with a stable request_id; re-snapshot after changes.",
+    "browser.obscura": "Persistent Oracle browser. action=help lists actions; action=navigate needs arguments.url and request_id; then use action=snapshot or screenshot. Full browser_* names work too.",
     "task.open": "Pin client/target. Use sdlc for approved intent/design links with an accepted_plan.",
     "task.run": "Run the next task step, including repository review handoff. Supply tool/arguments for edits.",
     "task.status": "Reconcile task proof read-only.",

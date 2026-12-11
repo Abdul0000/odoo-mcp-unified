@@ -182,6 +182,29 @@ def test_obscura_mutation_receipt_prevents_replay(tmp_path, monkeypatch):
         asyncio.run(service.dispatch(BrowserObscuraRequest(action='browser_click', arguments={'ref': 'e1-2'}, request_id='click-once-001')))
 
 
+def test_obscura_short_actions_and_help(tmp_path, monkeypatch):
+    import asyncio
+    from odoo_agent_server.browser_obscura_schemas import BrowserObscuraRequest
+    from odoo_agent_server.services.browser_obscura_service import BrowserObscuraService
+
+    monkeypatch.setattr(settings, 'state_dir', str(tmp_path / 'state'))
+    monkeypatch.setattr(settings, 'obscura_mcp_url', 'http://127.0.0.1:3000/mcp')
+    calls = []
+
+    def fake_call(endpoint, action, arguments):
+        calls.append((action, arguments))
+        return {'status': 'ok', 'text': 'Example Domain', 'success_allowed': True}
+
+    monkeypatch.setattr(BrowserObscuraService, '_call', staticmethod(fake_call))
+    service = BrowserObscuraService()
+    help_result = asyncio.run(service.dispatch(BrowserObscuraRequest(action='help')))
+    assert help_result['aliases']['snapshot'] == 'browser_snapshot'
+    assert calls == []
+    asyncio.run(service.dispatch(BrowserObscuraRequest(action='navigate', arguments={'url': 'https://example.com'}, request_id='navigate-once-001')))
+    asyncio.run(service.dispatch(BrowserObscuraRequest(action='snapshot')))
+    assert calls == [('browser_navigate', {'url': 'https://example.com'}), ('browser_snapshot', {})]
+
+
 def test_extension_download_contains_only_fixed_packaged_assets(relay):
     import io
     import zipfile
