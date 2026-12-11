@@ -7,8 +7,9 @@ from pathlib import Path
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .config import settings
 
@@ -259,17 +260,45 @@ app.include_router(tools_router)
 app.add_middleware(MCPTransportMiddleware)
 
 
-@app.middleware("http")
-async def request_id_middleware(request: Request, call_next):
-    request_id = request.headers.get("X-Request-ID", uuid.uuid4().hex[:12])
-    response = await call_next(request)
-    response.headers["X-Request-ID"] = request_id
-    if request.url.path == "/clients" or request.url.path.startswith(("/admin/", "/clients/assets/")):
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-    return response
+class RequestIDMiddleware:
+    """Add response metadata without buffering or wrapping streaming responses."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request_id = next((value.decode("latin-1") for name, value in scope["headers"]
+                           if name.lower() == b"x-request-id"), uuid.uuid4().hex[:12])
+        path = scope.get("path", "")
+        secure_client_page = path == "/clients" or path.startswith(("/admin/", "/clients/assets/"))
+
+        async def send_with_metadata(message):
+            if message["type"] == "http.response.start":
+                replaced = {b"x-request-id"}
+                if secure_client_page:
+                    replaced.update({b"cache-control", b"referrer-policy", b"x-content-type-options",
+                                     b"content-security-policy"})
+                headers = [(name, value) for name, value in message.get("headers", [])
+                           if name.lower() not in replaced]
+                headers.append((b"x-request-id", request_id.encode("latin-1")))
+                if secure_client_page:
+                    headers.extend([
+                        (b"cache-control", b"no-store"),
+                        (b"referrer-policy", b"no-referrer"),
+                        (b"x-content-type-options", b"nosniff"),
+                        (b"content-security-policy", b"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+                    ])
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_metadata)
+
+
+app.add_middleware(RequestIDMiddleware)
 
 app.include_router(mcp_router)
 app.include_router(qwen_mcp_router)
