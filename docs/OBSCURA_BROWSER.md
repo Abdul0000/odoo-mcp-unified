@@ -1,6 +1,6 @@
 # Persistent Oracle browser with Obscura
 
-The provider MCP browser tool is `browser.obscura`. It forwards supported browser actions to a dedicated Obscura MCP process on Oracle. The old Chrome extension endpoint remains available for existing local clients, but is not advertised to remote provider agents.
+The provider MCP browser tools are `browser.obscura` and `browser.extension`. Obscura forwards supported browser actions to a dedicated browser process on Oracle. The Chrome extension connects the user's logged-in Chrome tabs to Oracle over WSS and is available to remote provider agents after pairing. Use `browser.extension` for the user's Chrome session and `browser.obscura` for Oracle's independent persistent session.
 
 ## Install on Oracle
 

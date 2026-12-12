@@ -9,6 +9,7 @@ from odoo_agent_server.routers.mcp import provider_tool_names_safe
 from odoo_agent_server.schemas import OdooCodeChangeRequest, OdooCodeFileChange
 
 _PROVIDER_TOOLS = {
+    "browser_extension",
     "browser_obscura",
     "ws_open",
     "ws_status",

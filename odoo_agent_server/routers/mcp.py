@@ -664,7 +664,7 @@ _PROVIDER_TOOL_NAMES = {
 # workflow, the workspace lane, polling, and discovery, and drops tools that are
 # only useful for manual REST/debug flows.
 from ..execution_tools import EXECUTION_TOOLS
-_PROVIDER_TOOL_NAMES.add('browser.obscura')
+_PROVIDER_TOOL_NAMES.update({'browser.extension', 'browser.obscura'})
 _PROVIDER_TOOL_NAMES.update(EXECUTION_TOOLS)
 from .tools import _TASK_TOOLS
 _PROVIDER_TOOL_NAMES.update(_TASK_TOOLS)
@@ -709,12 +709,12 @@ _PROVIDER_TOOL_NAMES_MINIMAL = {
 
 # Backward-compatible names retained for tests/imports; all provider routes use
 # the same minimal flow.
-_PROVIDER_TOOL_NAMES_MINIMAL.add('browser.obscura')
+_PROVIDER_TOOL_NAMES_MINIMAL.update({'browser.extension', 'browser.obscura'})
 _PROVIDER_TOOL_NAMES_MINIMAL.update(EXECUTION_TOOLS)
 _PROVIDER_TOOL_NAMES_MINIMAL.update(_TASK_TOOLS)
 _TASK_PROFILE_TOOL_NAMES = set(_TASK_TOOLS) | {
     "connector.health", "client.check", "workflow.agent_instructions",
-    "skills.list", "skills.read", "artifacts.read", "approvals.approve", "browser.obscura", "jobs.get",
+    "skills.list", "skills.read", "artifacts.read", "approvals.approve", "browser.extension", "browser.obscura", "jobs.get",
 }
 _READ_PROFILE_TOOL_NAMES = {
     "connector.health", "client.check", "workflow.agent_instructions", "skills.list", "skills.read",

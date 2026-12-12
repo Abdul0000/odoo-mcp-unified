@@ -217,7 +217,7 @@ def test_mcp_initialize_list_and_call(tmp_path, monkeypatch):
         "odoosh_error_pack",
         "odoosh_logs_read",
         "odoosh_shell_diagnostics",
-    } | WS_TOOLS | TASK_TOOLS | {"browser_obscura"}
+    } | WS_TOOLS | TASK_TOOLS | {"browser_extension", "browser_obscura"}
 
     called = client.post(
         "/mcp",
