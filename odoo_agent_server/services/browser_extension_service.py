@@ -163,12 +163,15 @@ class BrowserExtensionService:
             if connection and connection.get('busy') == command_id:
                 connection.update(busy=None, needs_snapshot=True)
         result = {k: v for k, v in row.items() if k not in {'fingerprint', 'arguments'}}
-        result.update(success_allowed=False, evidence_scope='browser_ui_only', source='browser-extension')
+        result.update(success_allowed=row['status'] == 'succeeded' and row['action'] in READS,
+                      completion_required=row['status'] == 'dispatched',
+                      evidence_scope='browser_ui_only', source='browser-extension')
         if row['status'] == 'dispatched':
             result['next_call'] = {'tool': 'browser_extension', 'arguments': {'client_name': row['client_name'], 'action': 'poll', 'command_id': command_id}}
         elif row['status'] == 'succeeded':
             tab_id = (row.get('result') or {}).get('tab_id') or row['arguments'].get('tab_id')
             if row['action'] in MUTATIONS and tab_id is not None:
+                result['completion_required'] = True
                 result['next_call'] = {'tool': 'browser_extension', 'arguments': {'client_name': row['client_name'], 'action': 'snapshot', 'device_id': row['device_id'], 'arguments': {'tab_id': tab_id}}}
             result['next_action'] = 'Inspect the returned DOM/assertion evidence. A performed click is not proof of business completion.'
         elif row['status'] in {'failed', 'reconciliation_required'} and row['arguments'].get('tab_id') is not None:

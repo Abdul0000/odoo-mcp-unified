@@ -80,7 +80,7 @@ def test_snapshot_action_busy_and_same_id_never_replays(relay):
         assert call(client, 'tabs')['status'] == 'browser_busy'
         finish(ws, command, {'snapshot_id': 'snapshot-1', 'elements': [{'ref': 'e1', 'name': 'Save'}]})
         done = call(client, 'poll', command_id=waiting['command_id'])
-        assert done['status'] == 'succeeded' and not done['success_allowed']
+        assert done['status'] == 'succeeded' and done['success_allowed'] and not done['completion_required']
         args = {'tab_id': 12, 'snapshot_id': 'snapshot-1', 'ref': 'e1'}
         clicked = call(client, 'click', request_id='click-save-001', arguments=args)
         command = ws.receive_json()
@@ -261,7 +261,7 @@ def test_page_assertion_supports_visible_confirmation_text(relay):
         finish(ws, command, {'assertion_passed': True, 'observed_text': 'Order confirmed'})
         result = call(client, 'poll', command_id=waiting['command_id'])
         assert result['status'] == 'succeeded' and result['result']['assertion_passed']
-        assert result['evidence_scope'] == 'browser_ui_only' and not result['success_allowed']
+        assert result['evidence_scope'] == 'browser_ui_only' and result['success_allowed']
 
 
 def test_expiry_marker_race_cannot_recreate_a_mutating_request(relay, monkeypatch):
