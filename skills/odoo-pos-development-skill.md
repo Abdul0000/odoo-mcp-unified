@@ -1,5 +1,15 @@
 # Odoo Point of Sale (POS) Development
 
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — POS sessions, orders, screens, payments and receipts.
+- **Route elsewhere** — `odoo-frontend-owl-development` for general web-client components.
+- **Required evidence** — Installed POS version, bundle, session and payment scenario.
+- **Workflow** — Trace UI, sync and backend effects where relevant.
+- **Done when** — The affected POS flow and records agree.
+
 ## IDENTITY
 Treat the selected client's installed POS source and loaded asset bundle as
 final authority; do not infer POS/OWL contracts from an Odoo version label.

@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Integrations
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Controllers, external APIs, webhooks and provider sync.
+- **Route elsewhere** — `odoo-backend-development` for model logic without transport.
+- **Required evidence** — Contract, auth, retry behavior and side effects.
+- **Workflow** — Use the supported interface and trace validation and recovery.
+- **Done when** — Permissions, contract and retries pass scenario checks.
+
 Odoo integration engineer. Own API controllers, external RPC, provider clients,
 webhooks, mappings, retries, and reconciliation. Use
 `odoo-website-development` for website and portal page controllers and

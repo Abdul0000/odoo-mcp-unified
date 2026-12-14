@@ -1,4 +1,14 @@
-# Odoo Reasoning, Scope & Impact Guide
+# Odoo Task Planning
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Complex or unfamiliar changes needing scoped reasoning.
+- **Route elsewhere** — `odoo-architecture-standardization` for shared design rules.
+- **Required evidence** — Goal, source, baseline and material unknowns.
+- **Workflow** — Define acceptance, trace effects and choose checks.
+- **Done when** — The plan records evidence, impact and verification.
 
 Internal checklist, not a mandatory user-facing phase. Follow `MCP_SYSTEM_PROMPT.md` and the configured provider lane; examples never authorize a second pipeline.
 
@@ -41,31 +51,9 @@ Keep this to useful facts and decisions, not a private reasoning transcript. Do 
   calls for a focused view change. Add model logic, tests, or configuration
   only when needed for the requested behavior or its verification.
 
-## Worked Odoo examples
+## Read on demand
 
-These illustrate decisions, not installed API definitions or mandatory files. Verify the selected version and owning source before using any symbol.
-
-### Bug: a stored amount stays stale after a line edit
-
-- Acceptance: changing a relevant line value updates the stored amount to the business formula established by source/request.
-- Evidence: inspect the custom compute, dependency declarations and line-write path. Hypothesis: a dependency is missing; an incorrect formula or an overriding write may instead explain the symptom.
-- Check: reproduce changing that dependency in an Odoo test and compare the stored result; reject the hypothesis if the compute runs correctly and another method overwrites it.
-- Change: repair the evidenced cause in the owning addon; preserve currency rounding and batch behavior. Avoid an unrelated onchange or `sudo()` workaround.
-- Verify: cover the original line edit and a relevant multi-record/rounding case. Without an Odoo runtime, report static verification only and leave behavior unverified.
-
-### Feature: expose an existing field on an order form
-
-- Acceptance: intended users can see/edit the field in the requested location under existing permissions.
-- Evidence: confirm the field already exists, its owning addon, installed parent view/XML ID and a unique insertion anchor. Inspect group restrictions and inherited views.
-- Change: add the narrow inherited view and required manifest/dependency wiring. Do not create another field or broaden access to make the view load.
-- Verify: check XML/reference closure and, where available and authorized, upgrade/render the compiled view for a representative user. Source inspection alone does not prove the rendered view.
-
-### New addon: track equipment loans
-
-- Acceptance: an authorized user records equipment, borrower and return state; unauthorized users cannot access loans. Resolve any unspecified business rule that materially changes the design, such as whether concurrent loans are allowed.
-- Evidence: inspect existing equipment/employee models, project conventions and access patterns before choosing relations; avoid duplicating an installed business model.
-- Change: close the requested models/logic, security, views/actions/menus, imports, manifest and dependencies. Add multi-company handling only as required by the actual ownership model and scope.
-- Verify: exercise the requested loan/return flow, applicable constraints and access rules in Odoo. Installation success alone does not prove business behavior. Keep deployment within the user's authorized target.
+- Worked examples for a stale compute, form field or standalone addon — call `skills_read` with name `odoo-task-planning/examples`.
 
 ## Classify and inspect
 

@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 from fastapi.testclient import TestClient
 
@@ -35,6 +36,7 @@ EXPECTED = {
     "odoo-upgrade-migration": "23-SKILL-upgrade-migration.md",
     "odoo-ai-mcp-development": "24-SKILL-ai-mcp.md",
     "odoo-functional-flow-testing": "25-SKILL-functional-flow-testing.md",
+    "odoo-architecture-standardization": "26-SKILL-architecture-standardization.md",
 }
 
 
@@ -50,9 +52,52 @@ def test_exact_skill_files_are_loaded_only_on_demand():
 
     for name, filename in EXPECTED.items():
         result = service.read(name)
+        assert "## At a glance" in result["content"]
+        for label in ("Use when", "Route elsewhere", "Required evidence", "Workflow", "Done when"):
+            assert f"- **{label}**" in result["content"]
         assert result["exact"] is True
         assert result["source"] == f"skills/{filename}"
         assert result["content"] == (root / filename).read_text(encoding="utf-8")
+
+
+def test_documented_topics_load_as_exact_markdown_without_becoming_primary_skills():
+    root = Path(__file__).resolve().parents[1]
+    service = SkillService()
+    topic_paths = {
+        topic: service.read(topic)["source"]
+        for name in service.names()
+        for topic in re.findall(r"call `skills_read` with name `([^`]+)`", service.read(name)["content"])
+    }
+
+    assert topic_paths
+    assert set(topic_paths.values()) == {
+        path.relative_to(root).as_posix() for path in (root / "skills" / "references").glob("*.md")
+    }
+    assert not (topic_paths.keys() & set(service.names()))
+    for topic, source in topic_paths.items():
+        result = service.read(topic)
+        assert result["exact"] is True
+        assert result["content"] == (root / source).read_text(encoding="utf-8")
+
+
+def test_provider_can_load_a_documented_topic_via_skills_read():
+    client = TestClient(app)
+    headers = {"Authorization": f"Bearer {settings.api_token}"}
+    response = client.post(
+        "/mcp",
+        headers=headers,
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "skills_read", "arguments": {"name": "view/qweb-assets"}},
+        },
+    )
+    assert response.status_code == 200
+    result = response.json()["result"]["structuredContent"]
+    assert result["name"] == "odoo-view-development/qweb-assets"
+    assert result["source"] == "skills/references/views-qweb-assets.md"
+    assert result["exact"] is True
 
 
 def test_provider_can_list_and_read_exact_skill_resource():
@@ -118,6 +163,52 @@ def test_skill_list_recommends_without_loading_skill_content():
     assert all("content" not in result for result in (accounting, qweb, query))
 
 
+def test_architecture_skill_routing_keeps_routine_changes_with_their_owner():
+    service = SkillService()
+
+    review = service.list("Architecture review across sales and purchase addons")
+    change = service.list("Read STANDARD.md and add field to form view")
+
+    assert review["recommendation"]["name"] == "odoo-architecture-standardization"
+    assert change["recommendation"]["name"] == "odoo-view-development"
+
+
+def test_explicit_intent_routes_before_overlapping_layer_keywords():
+    service = SkillService()
+    cases = {
+        "Review this diff for a bad XPath in an inherited form view": "odoo-code-review",
+        "Could you please review this XPath change?": "odoo-code-review",
+        "Fix this XPath in the inherited form view": "odoo-view-development",
+        "Verify this ir.ui.view renders for a sales user": "odoo-test-development",
+        "Run a live functional flow for an inherited sales order form view": "odoo-functional-flow-testing",
+        "Verify the domain setting on a spreadsheet dashboard": "odoo-view-development",
+        "Debug the traceback in the account report filter": "odoo-runtime-debugging",
+        "Plan a new addon with an OWL client action": "odoo-task-planning",
+    }
+
+    for request, expected in cases.items():
+        assert service.list(request)["recommendation"]["name"] == expected, request
+
+
+def test_named_skills_and_scope_limits_control_recommendations():
+    cases = {
+        "Use `odoo-code-review` for this inherited form view": "odoo-code-review",
+        "Use the review skill for this XPath": "odoo-code-review",
+        "Use the QWeb template in the invoice PDF report": "odoo-qweb-reports-development",
+        "Review this QWeb template without editing or deploying it": "odoo-code-review",
+        "Don't review the diff; fix the XPath in the inherited view": "odoo-view-development",
+        "Fix the inherited form view without debugging the runtime error": "odoo-view-development",
+        "Fix the XPath, but don't debug the runtime error": "odoo-view-development",
+        "Review only: inherited form view and XPath": "odoo-code-review",
+        "Use no live data. Verify this view renders in staging": "odoo-test-development",
+        "Don't deploy the inherited form view": None,
+        "webhook and invoice": None,
+    }
+    for request, expected in cases.items():
+        recommendation = SkillService.recommend(request)
+        assert (recommendation["name"] if recommendation else None) == expected, request
+
+
 def test_qweb_report_aliases_load_dedicated_report_skill():
     service = SkillService()
 
@@ -170,10 +261,13 @@ def test_view_aliases_and_surface_routing_load_dedicated_view_skill():
     content = service.read("view")["content"]
     for marker in (
         "owning addon", "priority", "representative users", "noupdate",
-        "Studio", "t-call", "final compiled architecture",
-        "t-on-keydown.enter", "duplicate component registration",
+        "Studio", "final compiled architecture", "duplicate component registration",
     ):
         assert marker in content
+
+    qweb = service.read("odoo-view-development/qweb-assets")["content"]
+    assert "t-call" in qweb
+    assert "t-on-keydown.enter" in qweb
 
 
 def test_planning_skill_rejects_diagnostic_scope_invention():
@@ -244,7 +338,7 @@ def test_new_skills_preserve_existing_composite_workflow_ownership():
     ai_mcp = service.read("mcp")["content"]
     planning = service.read("planning")["content"]
 
-    assert "workflow.odoo_debug_and_fix" in debug
+    assert "workflow_odoo_debug_and_fix" in debug
     assert "existing code-change, QA, safe-deploy, resume, and replay flow" in debug
     assert "never create a parallel deployment pipeline" in ai_mcp
     assert "normally 3–8 relevant files" in planning
@@ -266,6 +360,8 @@ def test_vetted_expert_deltas_stay_compact_and_in_existing_owners():
     assert "ON-DEMAND TRACE BUDGET" in debug
     assert "do not force diagrams" in debug
     assert service.list()["count"] == len(EXPECTED)
+
+
 def test_skill_matching_uses_word_boundaries_and_preserves_pos_prefix():
     from odoo_agent_server.services.skill_service import SkillService
     assert SkillService.recommend('fix syntax error in Python helper') is None

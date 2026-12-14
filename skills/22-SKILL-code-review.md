@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Code Review
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Reviewing diffs, source, PRs or release readiness.
+- **Route elsewhere** — Owning implementation skill for a requested fix.
+- **Required evidence** — Diff, affected callers and relevant test evidence.
+- **Workflow** — Trace impact and report actionable findings.
+- **Done when** — Findings cite affected code and state remaining gaps.
+
 Odoo code-review owner. Use for module/PR/diff audits, production-readiness
 checks, security reviews, regression analysis, and verification of claimed
 completion. Findings come first, ordered by severity with file/line evidence.

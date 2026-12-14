@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Testing and Verification
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Writing tests or verifying a module, UI or ORM behavior.
+- **Route elsewhere** — `odoo-functional-flow-testing` for an explicit live record action.
+- **Required evidence** — Target ref, runtime, acceptance and existing tests.
+- **Workflow** — Select and run the checks for the requested layers.
+- **Done when** — Evidence covers those layers or identifies the gap.
+
 Odoo test engineer. Run focused existing regression tests for backend models, security,
 controllers, integrations, reports, migrations, cron/queue behavior, and OWL
 or browser flows. Use external checks when existing coverage is absent.
@@ -31,8 +42,8 @@ or browser flows. Use external checks when existing coverage is absent.
 
 ## CONNECTOR EXECUTION
 
-- For an explicit complete-module test, call `workflow.module_test` once and
-  poll its returned `jobs.get` instruction to a terminal result.
+- For an explicit complete-module test, call `workflow_module_test` once and
+  poll its returned `jobs_get` instruction to a terminal result.
 - `auto` runs static QA plus only configured/discovered native, API, and
   functional layers. `all` requires every layer and fails honestly when cases
   or native tests are absent.

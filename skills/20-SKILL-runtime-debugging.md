@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Runtime Debugging
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Observed tracebacks, repeated failures or wrong runtime results.
+- **Route elsewhere** — Owning implementation skill for a known deterministic edit.
+- **Required evidence** — Exact symptom, correlated evidence and installed source.
+- **Workflow** — Reproduce, classify, repair through the configured flow and replay.
+- **Done when** — Authoritative replay and required deployment evidence prove the result.
+
 Odoo runtime debugging owner. Use only for an actual traceback, repeated
 failure, unclear runtime behavior, controller/cron/queue/API failure,
 browser-console defect, access error, install/upgrade error, or measured
@@ -19,7 +30,7 @@ task and must not load this skill.
    authorizes a module repair; each other origin redirects to its own recovery
    path.
 5. Form one falsifiable hypothesis and apply the smallest complete repair
-   through `workflow.odoo_debug_and_fix`.
+   through `workflow_odoo_debug_and_fix`.
 6. Reuse the existing code-change, QA, safe-deploy, resume, and replay flow.
 7. Replay the exact failure; refine the hypothesis only when evidence falsifies
    it, and expand evidence only if the same diagnosed failure persists.

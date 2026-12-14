@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Standalone Addons
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — A new addon with owned models and full wiring.
+- **Route elsewhere** — `odoo-backend-development` for extending an existing model.
+- **Required evidence** — Models, dependencies, entry points and roles.
+- **Workflow** — Wire imports, manifest, models, security, views and data.
+- **Done when** — Install and intended user flow pass.
+
 Use this owner only for a genuinely standalone addon with its own models.
 Route inherited/native-model features to `odoo-backend-development`.
 

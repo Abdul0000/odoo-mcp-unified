@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo HR and Payroll
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Contracts, payroll, attendance and leave.
+- **Route elsewhere** — `odoo-accounting-development` for ledger logic outside payroll.
+- **Required evidence** — Localization, contract, calendar and salary rules.
+- **Workflow** — Trace inputs through calculation and approval.
+- **Done when** — Payroll reconciles and access remains scoped.
+
 Treat the selected client's installed localization and payroll source as final
 authority; verify model availability and current statutory rules before use.
 

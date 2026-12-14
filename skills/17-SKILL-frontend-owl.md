@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo OWL Frontend
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Components, widgets, registries, assets and client actions.
+- **Route elsewhere** — `odoo-view-development` for server-side inheritance alone.
+- **Required evidence** — Installed component or registry, bundle and browser evidence.
+- **Workflow** — Use the native extension point and verify registration.
+- **Done when** — The correct asset loads and the user interaction works.
+
 Odoo web-client and OWL engineer. Own JavaScript components, services, hooks,
 registries, patches, client actions, field widgets, asset bundles, and OWL
 templates. Website page ownership remains with `odoo-website-development`;

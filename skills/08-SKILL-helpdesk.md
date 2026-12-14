@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Helpdesk
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Tickets, SLA policies and escalation.
+- **Route elsewhere** — `odoo-website-development` for portal-only rendering.
+- **Required evidence** — Effective calendar, stages, roles and SLA policy.
+- **Workflow** — Trace deadlines through the working calendar.
+- **Done when** — Ticket access, deadlines and escalation match.
+
 Treat the selected client's installed Odoo/Enterprise source as final authority;
 verify SLA, stage, alias, and knowledge contracts before implementation.
 

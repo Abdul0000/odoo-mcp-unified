@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Accounting Reports
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Financial engine, report filters, totals and exports.
+- **Route elsewhere** — `odoo-qweb-reports-development` for general template layout.
+- **Required evidence** — Installed engine, options, companies and ledger data.
+- **Workflow** — Trace options through rows, totals and exports.
+- **Done when** — Displayed and exported totals reconcile.
+
 Treat the selected client's installed `account_reports`, accounting, and
 localization source as final authority; examples are not cross-version APIs.
 
@@ -110,201 +121,11 @@ bundle and representative accounting user:
 
 ---
 
-## 1. INVOICE REPORT (multi-tax safe)
-```xml
-<record id="action_report_invoice_custom" model="ir.actions.report">
-  <field name="name">Invoice</field>
-  <field name="model">account.move</field>
-  <field name="report_type">qweb-pdf</field>
-  <field name="report_name">account_custom.report_invoice</field>
-  <field name="binding_model_id" ref="account.model_account_move"/>
-  <field name="binding_type">report</field>
-</record>
+## Read on demand
 
-<template id="report_invoice">
-  <t t-call="web.html_container">
-    <t t-call="web.external_layout">
-      <t t-foreach="docs" t-as="doc">
-        <div class="page">
-          <h2>INVOICE <t t-esc="doc.name"/></h2>
-          <p><strong>Bill To:</strong> <t t-esc="doc.partner_id.name"/></p>
-          <p t-if="doc.partner_id.vat"><strong>Tax ID:</strong> <t t-esc="doc.partner_id.vat"/></p>
-
-          <table class="table table-sm">
-            <thead>
-              <tr><th>Description</th><th class="text-right">Qty</th>
-                  <th class="text-right">Unit Price</th><th class="text-right">Amount</th></tr>
-            </thead>
-            <tbody>
-              <t t-foreach="doc.invoice_line_ids" t-as="line">
-                <tr>
-                  <td t-esc="line.product_id.name or line.name"/>
-                  <td class="text-right" t-esc="line.quantity"/>
-                  <td class="text-right" t-esc="'{:.2f}'.format(line.price_unit)"/>
-                  <td class="text-right" t-esc="'{:.2f}'.format(line.price_subtotal)"/>
-                </tr>
-              </t>
-            </tbody>
-          </table>
-
-          <!-- Tax breakdown: group by tax record across ALL lines, not just line[0] -->
-          <table class="table table-sm">
-            <tr><td><strong>Subtotal:</strong></td>
-                <td class="text-right" t-esc="'{:.2f}'.format(doc.amount_untaxed)"/></tr>
-            <t t-foreach="doc.line_ids.filtered(lambda l: l.tax_line_id).mapped('tax_line_id')" t-as="tax">
-              <tr>
-                <td><strong t-esc="tax.name"/>:</td>
-                <td class="text-right">
-                  <t t-set="tax_amount" t-value="sum(
-                      doc.line_ids.filtered(lambda l: l.tax_line_id == tax).mapped('balance')
-                  )"/>
-                  <t t-esc="'{:.2f}'.format(abs(tax_amount))"/>
-                </td>
-              </tr>
-            </t>
-            <tr class="border-top border-dark">
-              <td><strong>Total:</strong></td>
-              <td class="text-right"><strong t-esc="'{:.2f}'.format(doc.amount_total)"/></td>
-            </tr>
-          </table>
-        </div>
-        <div t-if="not doc_last" class="page-break"/>
-      </t>
-    </t>
-  </t>
-</template>
-```
-**Fix note**: tax totals must be read from `account.move.line` records
-where `tax_line_id` is set (the actual posted tax lines) — grouping by
-`invoice_line_ids[0].tax_ids` breaks the moment different lines carry
-different taxes. Always sum from the real tax lines, not line-zero's config.
-
-## 2. AGED RECEIVABLE
-```python
-def get_aged_receivable(self, as_of_date=None):
-    as_of_date = as_of_date or fields.Date.today()
-    self.env.cr.execute("""
-        SELECT p.id AS partner_id, p.name AS partner_name, am.name AS invoice_number,
-               am.date AS invoice_date, am.amount_total, am.amount_residual,
-               CASE WHEN %(today)s - am.date <= 30 THEN am.amount_residual ELSE 0 END AS b_1_30,
-               CASE WHEN %(today)s - am.date BETWEEN 31 AND 60 THEN am.amount_residual ELSE 0 END AS b_31_60,
-               CASE WHEN %(today)s - am.date BETWEEN 61 AND 90 THEN am.amount_residual ELSE 0 END AS b_61_90,
-               CASE WHEN %(today)s - am.date > 90 THEN am.amount_residual ELSE 0 END AS b_90_plus
-        FROM account_move am
-        JOIN res_partner p ON am.partner_id = p.id
-        WHERE am.move_type = 'out_invoice' AND am.state = 'posted'
-          AND am.amount_residual > 0.01
-        ORDER BY p.name, am.date
-    """, {'today': as_of_date})
-    return self.env.cr.dictfetchall()
-```
-Same pattern for AP aging: swap `move_type = 'out_invoice'` for `'in_invoice'`.
-
-## 3. PROFIT & LOSS (real implementation, not a stub)
-```python
-def get_pl_section(self, section, date_from, date_to):
-    """section: 'revenue' | 'cogs' | 'expenses' — maps to account.account.internal_group"""
-    group_map = {'revenue': 'income', 'cogs': 'expense', 'expenses': 'expense'}
-    self.env.cr.execute("""
-        SELECT aa.name AS account_name, SUM(aml.balance) * -1 AS amount
-        FROM account_move_line aml
-        JOIN account_account aa ON aa.id = aml.account_id
-        JOIN account_move am ON am.id = aml.move_id
-        WHERE aa.internal_group = %s AND am.state = 'posted'
-          AND am.date BETWEEN %s AND %s
-        GROUP BY aa.id, aa.name ORDER BY aa.name
-    """, (group_map[section], date_from, date_to))
-    return self.env.cr.dictfetchall()
-
-def get_pl_total(self, section, date_from, date_to):
-    return sum(r['amount'] for r in self.get_pl_section(section, date_from, date_to))
-```
-`internal_group` distinguishes income/expense reliably across chart of
-accounts localizations — don't filter by account code prefix, it varies
-per `l10n_<country>` template.
-
-## 4. BALANCE SHEET (real implementation)
-```python
-def get_balance_sheet_accounts(self, acc_type, as_of_date):
-    """acc_type: 'asset' | 'liability' | 'equity' — internal_group"""
-    self.env.cr.execute("""
-        SELECT aa.name AS account_name, SUM(aml.balance) AS balance
-        FROM account_move_line aml
-        JOIN account_account aa ON aa.id = aml.account_id
-        JOIN account_move am ON am.id = aml.move_id
-        WHERE aa.internal_group = %s AND am.state = 'posted' AND am.date <= %s
-        GROUP BY aa.id, aa.name
-        HAVING SUM(aml.balance) != 0
-        ORDER BY aa.name
-    """, (acc_type, as_of_date))
-    return self.env.cr.dictfetchall()
-
-def get_balance_sheet_total(self, acc_type, as_of_date):
-    return sum(r['balance'] for r in self.get_balance_sheet_accounts(acc_type, as_of_date))
-```
-Assets should net positive (debit-heavy); liabilities/equity net negative
-in raw `balance` — flip sign in the template if presenting as positive
-figures, but keep the underlying query sign-consistent with the GL.
-
-## 5. TAX COMPLIANCE REPORT (Pakistan GST + Withholding — rate lookup, not hardcoded)
-```python
-def get_tax_summary(self, tax_type, date_from, date_to):
-    """tax_type: filter by account.tax.tax_group_id or name pattern, not a hardcoded rate"""
-    self.env.cr.execute("""
-        SELECT at.name AS tax_name, at.amount AS rate,
-               SUM(aml.balance) * -1 AS tax_amount,
-               SUM(rel.debit + rel.credit) AS base_amount
-        FROM account_move_line aml
-        JOIN account_tax at ON at.id = aml.tax_line_id
-        JOIN account_move am ON am.id = aml.move_id
-        LEFT JOIN account_move_line rel ON rel.id = ANY(
-            SELECT unnest(regexp_split_to_array(aml.tax_base_amount::text, ','))::int
-        )
-        WHERE am.state = 'posted' AND am.date BETWEEN %s AND %s
-          AND at.type_tax_use = %s
-        GROUP BY at.id, at.name, at.amount
-    """, (date_from, date_to, 'sale' if tax_type == 'sales_tax' else 'purchase'))
-    return self.env.cr.dictfetchall()
-
-def get_withholding_tax(self, date_from, date_to):
-    """Withholding modeled as a negative-rate purchase tax, or a dedicated
-    account.tax with tax_group_id = 'withholding' — adjust filter to match
-    your l10n_pk / custom WHT tax group setup."""
-    self.env.cr.execute("""
-        SELECT p.name AS vendor_name, am.amount_total AS invoice_amount,
-               at.amount AS rate, SUM(aml.balance) * -1 AS wht_amount
-        FROM account_move_line aml
-        JOIN account_tax at ON at.id = aml.tax_line_id
-        JOIN account_move am ON am.id = aml.move_id
-        JOIN res_partner p ON p.id = am.partner_id
-        JOIN account_tax_group atg ON atg.id = at.tax_group_id
-        WHERE am.state = 'posted' AND am.move_type = 'in_invoice'
-          AND am.date BETWEEN %s AND %s AND atg.name ILIKE %s
-        GROUP BY p.name, am.amount_total, at.amount
-    """, (date_from, date_to, '%withhold%'))
-    return self.env.cr.dictfetchall()
-```
-**Note**: the exact WHT tax-group name depends on how `l10n_pk` or your
-custom tax setup names withholding taxes — verify the actual `tax_group_id`
-name in the target database before relying on the `ILIKE` filter.
-
-## 6. VENDOR/CUSTOMER PAYMENT STATEMENT
-```python
-def get_partner_statement(self, partner_id, date_from, date_to):
-    self.env.cr.execute("""
-        SELECT am.date, am.name AS invoice_number, am.amount_total,
-               am.amount_total - am.amount_residual AS paid_amount,
-               am.amount_residual AS balance
-        FROM account_move am
-        WHERE am.partner_id = %s AND am.state = 'posted'
-          AND am.date BETWEEN %s AND %s
-          AND am.move_type IN ('out_invoice', 'in_invoice')
-        ORDER BY am.date
-    """, (partner_id, date_from, date_to))
-    return self.env.cr.dictfetchall()
-```
-
----
+- Invoice layout or tax breakdown — call `skills_read` with name `odoo-accounting-reports/invoice`.
+- Aging, profit and loss, or balance sheet — call `skills_read` with name `odoo-accounting-reports/statements`.
+- Tax compliance or partner payment statements — call `skills_read` with name `odoo-accounting-reports/tax-payments`.
 
 ## QUICK REFERENCE
 

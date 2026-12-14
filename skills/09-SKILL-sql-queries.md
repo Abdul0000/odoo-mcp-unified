@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo ORM Queries and SQL
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Read-only domains, aggregation and query tuning.
+- **Route elsewhere** — `odoo-backend-development` for model behavior changes.
+- **Required evidence** — Exact fields, domain and company/access context.
+- **Workflow** — Use exposed queries or ORM and justify SQL.
+- **Done when** — Results and access scope match.
+
 Treat installed ORM/database helpers as final authority. Never require a SQL
 wrapper or API solely from an Odoo release number.
 

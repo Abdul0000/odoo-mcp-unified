@@ -1,4 +1,14 @@
-# Odoo AI/MCP Engineering
+# Odoo AI and MCP Engineering
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Connector tools, model integration, retrieval and execution.
+- **Route elsewhere** — `odoo-functional-flow-testing` for running a business-record scenario.
+- **Required evidence** — Exposed schemas, configured lane and evidence contract.
+- **Workflow** — Extend the selected flow and bind claims to receipts.
+- **Done when** — Server evidence supports tool behavior and completion.
 
 Own Odoo-connected MCP tools, LLM/provider integrations, assistants, RAG, structured actions, authorization, and truthful completion.
 

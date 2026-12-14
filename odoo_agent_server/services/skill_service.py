@@ -34,6 +34,18 @@ _SKILLS = {
     "odoo-upgrade-migration": ("23-SKILL-upgrade-migration.md", "Migration: APIs, views, assets, manifests, data upgrades."),
     "odoo-ai-mcp-development": ("24-SKILL-ai-mcp.md", "MCP/LLM: tools, RAG, authorization, evidence, continuation."),
     "odoo-functional-flow-testing": ("25-SKILL-functional-flow-testing.md", "Live record-flow tests with permission and read-back proof."),
+    "odoo-architecture-standardization": ("26-SKILL-architecture-standardization.md", "Architecture review and shared design standards for Odoo addons and workflows."),
+}
+
+
+_SKILL_REFERENCES = {
+    "odoo-view-development/layouts": ("views-layouts.md", "Form layout, view types and dashboards."),
+    "odoo-view-development/studio": ("views-studio.md", "Studio overlays and protected view data."),
+    "odoo-view-development/qweb-assets": ("views-qweb-assets.md", "QWeb, OWL events and browser asset proof."),
+    "odoo-accounting-reports/invoice": ("accounting-invoice.md", "Invoice template and tax lines."),
+    "odoo-accounting-reports/statements": ("accounting-financial-statements.md", "Aging, profit and loss, and balance sheet."),
+    "odoo-accounting-reports/tax-payments": ("accounting-tax-payments.md", "Tax and partner payment statements."),
+    "odoo-task-planning/examples": ("planning-examples.md", "Worked examples for planning Odoo changes."),
 }
 
 _ALIASES = {
@@ -139,7 +151,63 @@ _ALIASES = {
     "live-records": "odoo-functional-flow-testing",
 }
 
+
+# Explicit operations take precedence over nouns describing the implementation surface.
+_INTENT_ROUTES = (
+    (
+        "odoo-architecture-standardization",
+        r"(?:review|audit|standardize|standardise) (?:the |our |this )?(?:odoo )?architecture\b"
+        r"|architecture (?:review|audit|standardization)\b",
+    ),
+    (
+        "odoo-code-review",
+        r"(?:review|audit) (?:this |the |our |my |an? )?"
+        r"(?:code|diff|patch|pr|pull request|module|xml|xpath|(?:inherited |form |list )?view|qweb template)\b"
+        r"|review only\b|(?:code|security|pull request) review\b",
+    ),
+    (
+        "odoo-upgrade-migration",
+        r"(?:migrate|port|upgrade)\b[^.!?\n]*\b(?:odoo \d+|from (?:odoo )?\d+ to (?:odoo )?\d+)\b",
+    ),
+    (
+        "odoo-runtime-debugging",
+        r"(?:debug|diagnose|investigate|reproduce|fix)\b[^!?\n]*?"
+        r"\b(?:traceback|runtime error|console error|repeated failure|silent wrong result)\b",
+    ),
+    (
+        "odoo-functional-flow-testing",
+        r"(?:run|execute|preview|test) (?:an? |the )?(?:live )?(?:functional|business record) flow\b",
+    ),
+    (
+        "odoo-test-development",
+        r"(?:verify|validate|check|test)\b[^!?\n]*?"
+        r"\b(?:renders?|compiles?|installs?|upgrades?|in (?:an? |the )?odoo (?:test )?runtime)\b"
+        r"|(?:write|add|run) (?:an? |the )?(?:regression |module |orm |ui )?tests?\b",
+    ),
+    (
+        "odoo-task-planning",
+        r"(?:plan|scope) (?:this |the |our |an? )?(?:change|implementation|new addon|new module|feature|migration)\b",
+    ),
+)
+_REQUEST_PREFIX = re.compile(r"^\s*(?:please[, ]+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?")
+_LEADING_SCOPE_NOTE = re.compile(
+    r"^(?:(?:do not|don't|never|skip)\s+(?:use|load|review|audit|edit|fix|debug|test|deploy|push|run)\b"
+    r"|use no (?:live|production) (?:data|records)\b)[^;.!?\n]*(?:[;.!?\n]\s*|$)"
+)
+_SCOPE_EXCLUSION = re.compile(
+    r"(?:\s*[;,]\s*|\s+)(?:(?:but|and)\s+)?(?:do not|don't|never|without)\s+"
+    r"(?:using|loading|reviewing|auditing|editing|fixing|debugging|testing|deploying|pushing|running"
+    r"|use|load|review|audit|edit|fix|debug|test|deploy|push|run)\b"
+)
+_NAMED_SKILL = re.compile(r"^(?:use|load) (?:the )?`?([a-z0-9-]+)(?:/[a-z0-9-]+)?`?(?: (skill)\b|(?=\s|[.,;:]|$))")
+
+
 _ROUTING_TERMS = {
+    "odoo-architecture-standardization": (
+        "architecture standardization", "architecture review", "architecture audit",
+        "standardize architecture", "standardise architecture", "standardize odoo modules",
+        "cross-module design audit", "propose a standard.md",
+    ),
     "odoo-view-development": (
         "xpath", "inherited view", "inherit_id", "form view", "list view",
         "tree view", "backend view", "xml view", "ir.ui.view", "studio view",
@@ -232,10 +300,13 @@ def _validate_registry() -> None:
     if len(filenames) != len(set(filenames)):
         raise RuntimeError("Each authoritative Odoo skill must own one unique source file.")
     unknown_aliases = sorted(set(_ALIASES.values()) - set(_SKILLS))
-    unknown_routes = sorted(set(_ROUTING_TERMS) - set(_SKILLS))
-    if unknown_aliases or unknown_routes:
+    route_names = set(_ROUTING_TERMS) | {name for name, _ in _INTENT_ROUTES}
+    unknown_routes = sorted(route_names - set(_SKILLS))
+    unknown_reference_owners = sorted({name.partition("/")[0] for name in _SKILL_REFERENCES} - set(_SKILLS))
+    if unknown_aliases or unknown_routes or unknown_reference_owners:
         raise RuntimeError(
-            f"Invalid skill registry references: aliases={unknown_aliases}, routes={unknown_routes}"
+            f"Invalid skill registry references: aliases={unknown_aliases}, routes={unknown_routes}, "
+            f"reference_owners={unknown_reference_owners}"
         )
 
 
@@ -267,16 +338,34 @@ class SkillService:
 
     @staticmethod
     def recommend(task_description: str) -> dict | None:
-        text = f" {str(task_description or '').lower()} "
-        ranked: list[tuple[int, int, str, list[str]]] = []
-        for priority, (name, terms) in enumerate(_ROUTING_TERMS.items()):
-            matched = [term for term in terms if re.search(r"(?<!\w)" + re.escape(term.strip()) + ("" if term.endswith("_") else r"(?!\w)"), text)]
-            if matched:
-                score = sum(3 if " " in term or "." in term or "_" in term else 1 for term in matched)
-                ranked.append((score, -priority, name, matched))
-        if not ranked:
-            return None
-        score, _, name, matched = max(ranked)
+        request = _REQUEST_PREFIX.sub("", str(task_description or "").lower(), count=1)
+        request = _LEADING_SCOPE_NOTE.sub("", request, count=1)
+        request = _SCOPE_EXCLUSION.split(request, maxsplit=1)[0].rstrip()
+        named = _NAMED_SKILL.match(request)
+        named_owner = named[1] if named else ""
+        if named and named[2]:
+            named_owner = _ALIASES.get(named_owner, named_owner)
+        if named_owner in _SKILLS:
+            name, score, matched = named_owner, 3, [named_owner]
+        else:
+            for name, pattern in _INTENT_ROUTES:
+                match = re.match(pattern, request)
+                if match:
+                    score, matched = 3, [match.group()]
+                    break
+            else:
+                ranked: list[tuple[int, str, list[str]]] = []
+                for name, terms in _ROUTING_TERMS.items():
+                    matched = [term for term in terms if re.search(
+                        r"(?<!\w)" + re.escape(term) + ("" if term.endswith("_") else r"(?!\w)"), request
+                    )]
+                    if matched:
+                        score = sum(3 if " " in term or "." in term or "_" in term else 1 for term in matched)
+                        ranked.append((score, name, matched))
+                ranked.sort(reverse=True)
+                if not ranked or (len(ranked) > 1 and ranked[0][0] == ranked[1][0]):
+                    return None
+                score, name, matched = ranked[0]
         return {
             "name": name,
             "matched_terms": matched[:5],
@@ -285,23 +374,25 @@ class SkillService:
         }
 
     def read(self, name: str) -> dict:
-        requested = str(name or "").strip().lower()
-        canonical = _ALIASES.get(requested, requested)
-        entry = _SKILLS.get(canonical)
+        requested, separator, topic = str(name or "").strip().lower().partition("/")
+        owner = _ALIASES.get(requested, requested)
+        canonical = owner + separator + topic
+        entry = _SKILL_REFERENCES.get(canonical) if separator else _SKILLS.get(owner)
         if not entry:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Unknown skill '{name}'. Call skills.list for available names.",
+                detail=f"Unknown skill '{name}'. Use skills_list for owners or read the owner for its topics.",
             )
         filename, description = entry
-        path = (_skills_root() / filename).resolve()
         root = _skills_root().resolve()
+        relative_path = Path("references", filename) if separator else Path(filename)
+        path = (root / relative_path).resolve()
         if root not in path.parents or not path.is_file():
             raise HTTPException(status_code=500, detail=f"Skill resource missing: {canonical}")
         return {
             "name": canonical,
             "description": description,
             "content": path.read_text(encoding="utf-8"),
-            "source": f"skills/{filename}",
+            "source": f"skills/{relative_path.as_posix()}",
             "exact": True,
         }

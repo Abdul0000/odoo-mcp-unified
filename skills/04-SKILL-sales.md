@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Sales
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Quotes, orders, pricing and invoicing policy.
+- **Route elsewhere** — `odoo-crm-pipeline-development` for leads and pipeline.
+- **Required evidence** — Installed sales source, pricing and invoice policy.
+- **Workflow** — Trace the order through delivery and invoicing.
+- **Done when** — State, prices and invoice quantities match.
+
 Treat the selected client's installed Odoo source as final authority; verify
 sale/subscription models, states, and method signatures for the exact edition.
 

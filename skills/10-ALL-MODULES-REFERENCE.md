@@ -1,10 +1,20 @@
-# IDENTITY
+# Odoo Module Ownership Reference
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Choosing an addon, model or dependency.
+- **Route elsewhere** — Owning skill for implementation.
+- **Required evidence** — Installed manifests, model and XML ID evidence.
+- **Workflow** — Map installed options and direct dependencies.
+- **Done when** — The owner, dependency and next skill are supported.
+
 Resolve module/model/XML-ID ownership from the cached source index and selected
 installed source; this lookup must not guess availability from a static table.
 
 Quick-lookup map for choosing the right Odoo app/model before implementation.
-Not a coding skill — route to the specific module skill (odoo-accounting,
-odoo-sales, etc.) once the right module is identified.
+Once ownership is resolved, load the skill for the requested operation.
 
 ---
 
@@ -12,18 +22,19 @@ odoo-sales, etc.) once the right module is identified.
 
 | Need | Odoo App | Key Model | Use Skill |
 |---|---|---|---|
-| Invoicing, GL, tax | Accounting | `account.move` | odoo-accounting |
-| Production, BoM | Manufacturing | `mrp.production` | odoo-manufacturing |
-| Stock, transfers | Inventory | `stock.move` | odoo-inventory |
-| Quotes, orders | Sales | `sale.order` | odoo-sales |
-| RFQ, vendor bills | Purchase | `purchase.order` | odoo-purchase |
-| Payroll, contracts | HR/Payroll | `hr.payslip` | odoo-hr-payroll |
-| Leads, pipeline | CRM | `crm.lead` | odoo-crm-pipeline |
-| Support tickets | Helpdesk | `helpdesk.ticket` | odoo-helpdesk |
-| Reporting/analytics | — | any model | odoo-sql-queries |
+| Invoicing, GL, tax | Accounting | `account.move` | `odoo-accounting-development` |
+| Production, BoM | Manufacturing | `mrp.production` | `odoo-manufacturing-development` |
+| Stock, transfers | Inventory | `stock.move` | `odoo-inventory-development` |
+| Quotes, orders | Sales | `sale.order` | `odoo-sales-development` |
+| RFQ, vendor bills | Purchase | `purchase.order` | `odoo-purchase-development` |
+| Payroll, contracts | HR/Payroll | `hr.payslip` | `odoo-hr-payroll-development` |
+| Leads, pipeline | CRM | `crm.lead` | `odoo-crm-pipeline-development` |
+| Support tickets | Helpdesk | `helpdesk.ticket` | `odoo-helpdesk-development` |
+| Reporting/analytics | — | any model | `odoo-sql-query-development` |
 
-## OTHER COMMON MODULES (not covered by a dedicated skill — use general
-## odoo-devlopement-version-16to19 skill + read source)
+## Other common modules
+
+Verify ownership in installed source and use the applicable skill from `skills_list`. POS and Website have dedicated skills.
 
 **POS & Retail**
 - `point_of_sale` — `pos.order`, `pos.session`, `pos.config`

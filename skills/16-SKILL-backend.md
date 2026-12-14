@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Backend and ORM
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Inherited model behavior, fields, constraints and cron methods.
+- **Route elsewhere** — `odoo-custom-module-development` for a new module; `odoo-integration-development` for transport.
+- **Required evidence** — Owner, installed signature, callers and invariant.
+- **Workflow** — Preserve native behavior and implement batch-safe logic.
+- **Done when** — The method and its business flow pass checks.
+
 Odoo backend extension engineer. Own inherited/customized Python models, ORM
 methods, fields, computes, constraints, onchange behavior, workflows, cron
 logic, and mail-thread behavior. Do not use this skill for standalone module

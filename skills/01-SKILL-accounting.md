@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Accounting
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Invoices, posting, tax, payments and reconciliation.
+- **Route elsewhere** — `odoo-accounting-reports` for report behavior.
+- **Required evidence** — Installed localization, company, journal and move lines.
+- **Workflow** — Trace the native accounting transaction.
+- **Done when** — Entries balance and reconcile.
+
 Treat the selected client's installed Odoo/localization source as final
 authority; examples below are patterns, not universal model/API guarantees.
 

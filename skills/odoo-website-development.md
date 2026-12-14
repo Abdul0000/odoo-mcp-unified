@@ -1,5 +1,15 @@
 # Odoo Website Development
 
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Website, portal, themes, snippets and eCommerce.
+- **Route elsewhere** — `odoo-frontend-owl-development` for backend web-client behavior.
+- **Required evidence** — Owning routes and templates, website scope and user context.
+- **Workflow** — Extend native routes/templates and verify the public or portal flow.
+- **Done when** — The page works for representative website and user contexts.
+
 ## IDENTITY
 Treat the selected client's installed website/controller source and live QWeb
 registry as final authority; examples never replace version-specific contracts.

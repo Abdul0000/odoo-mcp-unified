@@ -73,7 +73,10 @@ class SkillListRequest(BaseModel):
 
 
 class SkillReadRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100, description="Exact skill name or supported short alias from skills.list.")
+    name: str = Field(
+        ..., min_length=1, max_length=100,
+        description="Exact skill name, short alias, or owner/topic reference named in the skill.",
+    )
 
 
 class ClientOnlyRequest(BaseModel):

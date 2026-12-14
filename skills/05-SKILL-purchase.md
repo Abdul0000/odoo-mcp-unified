@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Purchase
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — RFQs, approvals, receipts and vendor bills.
+- **Route elsewhere** — `odoo-inventory-development` for transfer-only behavior.
+- **Required evidence** — Approval policy, receipt and billing rules.
+- **Workflow** — Trace approval, receipt and bill matching.
+- **Done when** — Authorized transitions and quantities match.
+
 Treat the selected client's installed Odoo source as final authority; verify
 approval, procurement, receipt, and billing contracts for the exact version.
 

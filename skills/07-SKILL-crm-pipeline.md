@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo CRM
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Leads, opportunities, stages and forecasts.
+- **Route elsewhere** — `odoo-sales-development` for quote and order behavior.
+- **Required evidence** — Stages, teams and forecast inputs.
+- **Workflow** — Trace stage, assignment and reporting effects.
+- **Done when** — Transitions and forecast totals match.
+
 Treat the selected client's installed Odoo source as final authority; verify
 scoring, assignment, forecasting, and Enterprise features before implementation.
 

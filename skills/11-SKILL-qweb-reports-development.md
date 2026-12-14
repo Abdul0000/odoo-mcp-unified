@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo QWeb Reports
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — PDF/HTML report actions, templates and layout.
+- **Route elsewhere** — `odoo-accounting-reports` for financial logic.
+- **Required evidence** — Report action, template chain and render data.
+- **Workflow** — Resolve references and render a representative sample.
+- **Done when** — Actual output matches values and layout.
+
 Treat the selected client's installed report/QWeb source as final authority;
 examples below never override the active version, layout, or rendering engine.
 

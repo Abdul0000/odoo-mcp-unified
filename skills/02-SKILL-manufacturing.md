@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Manufacturing
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — BoMs, production orders, work orders and costing.
+- **Route elsewhere** — `odoo-inventory-development` for warehouse-only work.
+- **Required evidence** — BoM, routing, units and work centers.
+- **Workflow** — Trace consumption and finished output.
+- **Done when** — Quantities, state and applicable costs agree.
+
 Treat the selected client's installed Odoo source as final authority; verify
 every state, field, method, and Enterprise feature before using an example.
 

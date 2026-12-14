@@ -1,4 +1,15 @@
-# IDENTITY
+# Odoo Inventory
+
+For project design or code work, follow the [shared change-scope rules](../MCP_SYSTEM_PROMPT.md#change-scope) and the project's `STANDARD.md` when available.
+
+## At a glance
+
+- **Use when** — Moves, pickings, lots, routes and valuation.
+- **Route elsewhere** — `odoo-manufacturing-development` for production-specific flows.
+- **Required evidence** — Warehouse routes, locations and tracking policy.
+- **Workflow** — Follow reservation and validation through moves.
+- **Done when** — Stock, traceability and applicable valuation agree.
+
 Treat the selected client's installed Odoo source as final authority; verify
 stock field and method names for the exact version before implementation.
 
