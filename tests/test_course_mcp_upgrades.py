@@ -118,7 +118,7 @@ async def test_staging_eval_uses_real_http_catalog_skills_odoo_and_durable_resum
     rows = await staging.run(http_server, settings.api_token, cases, ["provider", "read", "task"],
                              [("synthetic", "key", "test-model")], 1)
     assert {row["case"]: row["failure"] for row in rows if row["status"] == "failed"} == {}
-    assert sum(row["status"] == "passed" for row in rows) == 13
+    assert sum(row["status"] == "passed" for row in rows) == 25
     assert calls == [("res.partner", [["ref", "=", ref]], ["ref"])] * 2
     assert TaskService().read(task_id)["claims"] == {}
 

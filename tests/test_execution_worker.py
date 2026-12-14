@@ -418,6 +418,20 @@ def test_agent_missing_config_is_explicit(execution, monkeypatch):
     assert result["missing"] == ["OPENAI_API_KEY", "OPENAI_MODEL"]
 
 
+def test_unscoped_verified_workspace_only_suggests_a_local_commit(execution, monkeypatch):
+    service, ws, _, bare = execution
+    service.files(WorkspaceFiles(workspace_id=ws, operation="write", path="feature.py", content="VALUE = 42\n"))
+    verify(service, ws, monkeypatch)
+    status = service._status(ws)
+    publish = status["next_call"]
+    assert publish["tool"] == "execution_publish"
+    assert publish["arguments"]["push"] is False
+    before = subprocess.check_output(["git", "--git-dir", str(bare), "rev-parse", "staging"])
+    result = service.publish(WorkspacePublish.model_validate(publish["arguments"]))
+    assert result["pushed"] is False
+    assert subprocess.check_output(["git", "--git-dir", str(bare), "rev-parse", "staging"]) == before
+
+
 def test_mcp_publish_approval_is_structured_and_resumes_exact_request(execution, monkeypatch):
     service, ws, _, bare = execution
     service.files(WorkspaceFiles(workspace_id=ws, operation="write", path="feature.py", content="VALUE = 42\n"))
@@ -437,7 +451,7 @@ def test_mcp_publish_approval_is_structured_and_resumes_exact_request(execution,
                 time.sleep(.01)
                 result = call("execution_status", {"operation_id": control["operation_id"]})
         return result
-    args = {"workspace_id": ws, "message": "Verified feature", "request_id": "approved-publish"}
+    args = {"workspace_id": ws, "message": "Verified feature", "request_id": "approved-publish", "push": True}
     pending = call("execution_publish", args)
     assert not pending["isError"]
     control = pending["structuredContent"]

@@ -1747,9 +1747,12 @@ async def test_two_pass_write_handoff_does_not_repeat_module_or_target_resolutio
         OdooCodeChangeRequest.model_validate(arguments)
     )
 
-    assert second["status"] in {
-        "ready_to_deploy", "verified_not_deployed", "qa_failed", "verification_failed",
-    }
+    assert second["status"] == "verified_not_deployed"
+    assert second["handoff"]["status"] == "completed"
+    assert second["handoff"]["acceptance_evidence_remaining"] == []
+    assert second["success_allowed"] is True
+    assert second["input_required"] is False
+    assert second["next_call"] is None
     assert "result = super().action_confirm()" in target.read_text(encoding="utf-8")
     assert any(
         step.get("status") == "validated_write_contract"
@@ -2006,6 +2009,38 @@ def test_debug_clarification_preserves_writes_and_never_uses_correlation_as_targ
     assert captured[-1].writes == [write]
     assert captured[-1].clarification_answer == "Yes, include portal users."
     assert all(payload.target_hint is None for payload in captured)
+
+
+def test_debug_coding_only_session_stops_and_does_not_claim_runtime_proof(monkeypatch):
+    _prepare_debug_workflow(monkeypatch)
+    calls = []
+
+    async def fake_code_change(payload):
+        calls.append(payload.auto_deploy)
+        return {"status": "verified_not_deployed"} if payload.writes else {"status": "needs_writes"}
+
+    monkeypatch.setattr(tools_router, "_workflow_odoo_code_change", fake_code_change)
+    started = asyncio.run(tools_router._workflow_odoo_debug_and_fix(
+        _debug_payload("Controller returns 500 while saving", auto_deploy=False)
+    ))
+    assert started["next_call"]["arguments"]["auto_deploy"] is False
+    session_id = started["debug_session"]["id"]
+    written = asyncio.run(tools_router._workflow_odoo_debug_and_fix(
+        _debug_payload(
+            "Controller returns 500 while saving", action="continue",
+            debug_session_id=session_id, auto_deploy=False,
+            writes=[OdooCodeFileChange(relative_path="custom_sale/controllers/main.py", content="pass")],
+        )
+    ))
+    observed = asyncio.run(tools_router._workflow_odoo_debug_and_fix(
+        _debug_payload("Controller returns 500 while saving", action="poll", debug_session_id=session_id)
+    ))
+    assert calls == [False, False]
+    for result in (written, observed):
+        assert result["status"] == "debug_implemented_unverified"
+        assert result["success_allowed"] is False
+        assert result["completion_required"] is False
+        assert result["next_call"] is None
 
 
 def test_debug_session_owns_deploy_then_requires_and_accepts_replay_proof(monkeypatch):

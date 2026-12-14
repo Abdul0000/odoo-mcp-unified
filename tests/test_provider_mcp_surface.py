@@ -1,6 +1,7 @@
 from tests.conftest import TASK_TOOLS
 import pytest
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from odoo_agent_server.config import settings
@@ -363,6 +364,62 @@ def test_provider_code_change_forces_durable_nonblocking_execution(monkeypatch):
     assert response.status_code == 200
     assert captured["name"] == "workflow.odoo_code_change"
     assert captured["arguments"]["wait_for_result"] is False
+
+
+@pytest.mark.parametrize(("name", "side_effect", "options"), [
+    ("workflow_odoo_code_change", "auto_deploy", {"module_name": "x_module", "task_description": "Update addon"}),
+    ("workflow_odoo_debug_and_fix", "auto_deploy", {}),
+    ("workflow_frontend_visual_implement", "auto_deploy", {}),
+    ("execution_publish", "push", {}),
+    ("ws_commit", "push", {"ws_id": "fixture"}),
+])
+def test_provider_writes_require_opt_in_and_advertise_safe_defaults(monkeypatch, name, side_effect, options):
+    seen = []
+
+    async def fake_dispatch(_tool, arguments):
+        seen.append(arguments)
+        return {"status": "ok"}
+
+    monkeypatch.setattr(settings, "execution_enabled", True)
+    monkeypatch.setattr("odoo_agent_server.routers.mcp._dispatch", fake_dispatch)
+    tools = {tool["name"]: tool for tool in _mcp_tools_list()}
+    assert tools[name]["inputSchema"]["properties"][side_effect]["default"] is False
+
+    client = TestClient(app)
+    for supplied in ({}, {side_effect: True}):
+        response = client.post(
+            "/mcp",
+            headers={"Authorization": f"Bearer {settings.api_token}"},
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                  "params": {"name": name, "arguments": {**options, **supplied}}},
+        )
+        assert response.status_code == 200
+        assert response.json()["result"]["isError"] is False
+
+    assert [item[side_effect] for item in seen] == [False, True]
+    if name == "ws_commit":
+        assert all(item["deploy_after_push"] is False for item in seen)
+
+
+def test_code_change_advertises_file_paths_and_supported_write_operations():
+    tool = next(tool for tool in _mcp_tools_list() if tool["name"] == "workflow_odoo_code_change")
+    validator = Draft202012Validator(tool["inputSchema"])
+    request = {"module_name": "x_module", "task_description": "Update view", "writes": []}
+    for edit in (
+        {"relative_path": "x_module/views/x.xml", "content": "<odoo/>"},
+        {"relative_path": "x_module/views/x.xml", "search": "a", "replace": "b"},
+        {"relative_path": "x_module/views/x.xml", "operation": "delete"},
+    ):
+        validator.validate({**request, "writes": [edit]})
+        OdooCodeChangeRequest.model_validate({**request, "writes": [edit]})
+    for edit in (
+        {"path": "x_module/views/x.xml", "content": "<odoo/>"},
+        {"relative_path": "x_module/views/x.xml", "operation": "replace", "content": "<odoo/>"},
+    ):
+        args = {**request, "writes": [edit]}
+        assert not validator.is_valid(args)
+        with pytest.raises(ValidationError):
+            OdooCodeChangeRequest.model_validate(args)
 
 
 def test_provider_workflow_preserves_long_module_requirements():

@@ -178,6 +178,13 @@ def test_explicit_intent_routes_before_overlapping_layer_keywords():
     cases = {
         "Review this diff for a bad XPath in an inherited form view": "odoo-code-review",
         "Could you please review this XPath change?": "odoo-code-review",
+        "Review this inherited form view": "odoo-code-review",
+        "Check my inherited form view for obvious bugs, only give findings": "odoo-code-review",
+        "Iss form view ka review karo, code change mat karna": "odoo-code-review",
+        "sale order form view render verify karo, edit mat karo": "odoo-test-development",
+        "XPath fix karo, deploy mat karna": "odoo-view-development",
+        "Review the module's architecture and propose a standard": "odoo-architecture-standardization",
+        "In modules ki architecture ka review karein": "odoo-architecture-standardization",
         "Fix this XPath in the inherited form view": "odoo-view-development",
         "Verify this ir.ui.view renders for a sales user": "odoo-test-development",
         "Run a live functional flow for an inherited sales order form view": "odoo-functional-flow-testing",

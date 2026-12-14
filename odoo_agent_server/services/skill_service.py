@@ -156,13 +156,14 @@ _ALIASES = {
 _INTENT_ROUTES = (
     (
         "odoo-architecture-standardization",
-        r"(?:review|audit|standardize|standardise) (?:the |our |this )?(?:odoo )?architecture\b"
+        r"(?:review|audit|standardize|standardise) (?:the |our |this )?(?:odoo |module['’]s |addon['’]s )?architecture\b"
         r"|architecture (?:review|audit|standardization)\b",
     ),
     (
         "odoo-code-review",
         r"(?:review|audit) (?:this |the |our |my |an? )?"
-        r"(?:code|diff|patch|pr|pull request|module|xml|xpath|(?:inherited |form |list )?view|qweb template)\b"
+        r"(?:code|diff|patch|pr|pull request|module|xml|xpath|(?:inherited )?(?:form |list )?view|qweb template)\b"
+        r"|(?:check|inspect)\b[^.!?\n]*?\b(?:only (?:give|report|list) findings|for (?:obvious|potential) bugs)\b"
         r"|review only\b|(?:code|security|pull request) review\b",
     ),
     (
@@ -200,6 +201,11 @@ _SCOPE_EXCLUSION = re.compile(
     r"|use|load|review|audit|edit|fix|debug|test|deploy|push|run)\b"
 )
 _NAMED_SKILL = re.compile(r"^(?:use|load) (?:the )?`?([a-z0-9-]+)(?:/[a-z0-9-]+)?`?(?: (skill)\b|(?=\s|[.,;:]|$))")
+_ROMAN_URDU_INTENT = re.compile(r"\b(review|audit|verify|validate|test)\s+(?:karo|karein|karen|kar (?:do|dein))\b")
+_ROMAN_URDU_EXCLUSION = re.compile(
+    r"\b(?:code change|edit|deploy|push|review|audit|verify|test|fix)\s+mat\s+(?:karna|karo|karein|karen)\b"
+)
+
 
 
 _ROUTING_TERMS = {
@@ -340,7 +346,8 @@ class SkillService:
     def recommend(task_description: str) -> dict | None:
         request = _REQUEST_PREFIX.sub("", str(task_description or "").lower(), count=1)
         request = _LEADING_SCOPE_NOTE.sub("", request, count=1)
-        request = _SCOPE_EXCLUSION.split(request, maxsplit=1)[0].rstrip()
+        request = _SCOPE_EXCLUSION.split(request, maxsplit=1)[0]
+        request = _ROMAN_URDU_EXCLUSION.sub("", request).strip(" ,;")
         named = _NAMED_SKILL.match(request)
         named_owner = named[1] if named else ""
         if named and named[2]:
@@ -354,18 +361,27 @@ class SkillService:
                     score, matched = 3, [match.group()]
                     break
             else:
-                ranked: list[tuple[int, str, list[str]]] = []
-                for name, terms in _ROUTING_TERMS.items():
-                    matched = [term for term in terms if re.search(
-                        r"(?<!\w)" + re.escape(term) + ("" if term.endswith("_") else r"(?!\w)"), request
-                    )]
-                    if matched:
-                        score = sum(3 if " " in term or "." in term or "_" in term else 1 for term in matched)
-                        ranked.append((score, name, matched))
-                ranked.sort(reverse=True)
-                if not ranked or (len(ranked) > 1 and ranked[0][0] == ranked[1][0]):
-                    return None
-                score, name, matched = ranked[0]
+                match = _ROMAN_URDU_INTENT.search(request)
+                if match:
+                    if match[1] in {"review", "audit"}:
+                        name = ("odoo-architecture-standardization" if re.search(r"\barchitecture\b", request)
+                                else "odoo-code-review")
+                    else:
+                        name = "odoo-test-development"
+                    score, matched = 3, [match.group()]
+                else:
+                    ranked: list[tuple[int, str, list[str]]] = []
+                    for name, terms in _ROUTING_TERMS.items():
+                        matched = [term for term in terms if re.search(
+                            r"(?<!\w)" + re.escape(term) + ("" if term.endswith("_") else r"(?!\w)"), request
+                        )]
+                        if matched:
+                            score = sum(3 if " " in term or "." in term or "_" in term else 1 for term in matched)
+                            ranked.append((score, name, matched))
+                    ranked.sort(reverse=True)
+                    if not ranked or (len(ranked) > 1 and ranked[0][0] == ranked[1][0]):
+                        return None
+                    score, name, matched = ranked[0]
         return {
             "name": name,
             "matched_terms": matched[:5],

@@ -228,6 +228,43 @@ def test_large_structured_result_preserves_array_types_and_workflow_continuation
     assert json.dumps(normalized)
 
 
+def test_compact_provider_response_preserves_technical_continuation(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "state_dir", str(tmp_path / "state"))
+    request = {
+        "tool": "execution.task_plan",
+        "arguments": {"workspace_id": "fixture", "checks": [{"name": "source", "argv": ["x" * 8500]}]},
+        "required_generated_arguments": ["checks", "required_layers"],
+        "instruction": "Keep existing checks and classify coverage by layer.",
+    }
+
+    async def fake_dispatch(_tool, _arguments):
+        return {
+            "status": "ok",
+            "result": {
+                "status": "needs_checks",
+                "next_call": None,
+                "argument_request": request,
+                "inspection": [{"text": "a" * 7000} for _ in range(6)],
+            },
+        }
+
+    monkeypatch.setattr("odoo_agent_server.routers.mcp._dispatch", fake_dispatch)
+    response = TestClient(app).post(
+        "/mcp",
+        headers={"Authorization": f"Bearer {settings.api_token}"},
+        json={"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+              "params": {"name": "skills_list", "arguments": {}}},
+    )
+    body = response.json()["result"]["structuredContent"]
+    assert "result" not in body
+    assert body["argument_request"] == {**request, "tool": "execution_task_plan"}
+    assert body["details_next_call"]["tool"] == "artifacts_read"
+    assert body["state_class"] == "action_required"
+    assert body["terminal"] is False
+    assert body["completion_required"] is True
+    assert body["next_call"] is None and body["input_required"] is False
+
+
 def test_artifact_read_schema_matches_store_payload_fields():
     properties = tool_output_schema("artifacts.read")["properties"]
     assert {

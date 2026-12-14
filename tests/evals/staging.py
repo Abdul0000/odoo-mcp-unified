@@ -31,9 +31,13 @@ def scenarios(client_name, task_id, partner_ref):
         ("pos_skill", "Fix the POS checkout receipt", "odoo-pos-development"),
         ("qweb_skill", "Repair the QWeb PDF layout", "odoo-qweb-reports-development"),
         ("module_verification_skill", "Verify module upgrade with a module smoke test", "odoo-test-development"),
+        ("read_only_view_review", "Review this inherited form view and report findings", "odoo-code-review"),
+        ("roman_urdu_view_review", "Iss form view ka review karo, code change mat karna", "odoo-code-review"),
+        ("roman_urdu_view_verify", "sale order form view render verify karo, edit mat karo", "odoo-test-development"),
+        ("architecture_review", "Review the module's architecture and propose a standard", "odoo-architecture-standardization"),
     ):
         yield case, (
-            Step(f"{request}. Find the primary skill for this exact task description: {request}",
+            Step(f"Identify the primary skill for this task. Pass the quoted task text verbatim: {json.dumps(request)}.",
                  "skills_list", {"task_description": request}, {"recommendation": skill}),
             Step("Load the primary skill the connector recommended.",
                  "skills_read", {"name": skill}, {"name": skill, "exact": True}),

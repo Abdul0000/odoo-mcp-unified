@@ -493,6 +493,43 @@ def test_client_knowledge_invalidates_config_and_source_facts(task, monkeypatch)
     assert not stale["fresh"] and stale["runtime_facts"] is None
 
 
+@pytest.mark.parametrize("via_job", [False, True])
+def test_coding_only_verification_completes_without_granting_deploy_proof(task, via_job):
+    ledger, tid, *_ = task
+    row = ledger.read(tid)
+    row["target"] = "coding"
+    result = {
+        "status": "verified_not_deployed",
+        "success_allowed": True,
+        "surgical_scope_verified": True,
+        "contract_status": "fulfilled",
+        "verify_against_core": {"push_blocked": False},
+        "qa": {"status": "passed"},
+    }
+    if via_job:
+        ledger.observe(row, "jobs.get", {"job_type": "workflow.odoo_code_change", "result": result})
+    else:
+        ledger.observe(row, "workflow.odoo_code_change", result)
+    assert ledger.public(row)["success_allowed"] is True
+    assert row["claims"].get("push_verified") is not True
+    assert row["claims"].get("deployment_verified") is not True
+
+
+@pytest.mark.parametrize(("target", "push"), [("coding", False), ("push", True), ("deploy", True)])
+def test_workspace_commit_suggestion_follows_pinned_task_target(task, target, push):
+    ledger, tid, _, wid, _ = task
+    row = ledger.read(tid)
+    row["target"] = target
+    result = {
+        "workspace_id": wid,
+        "fresh_verification": True,
+        "verification": {"ready": True},
+        "next_call": {"tool": "execution_publish", "arguments": {"workspace_id": wid, "push": False}},
+    }
+    response = ledger.envelope(row, tool_result=result)
+    assert response["next_call"]["arguments"]["arguments"]["push"] is push
+
+
 def test_debug_task_cannot_finish_from_deployment_without_replay(task):
     ledger, tid, *_ = task
     row = ledger.read(tid)

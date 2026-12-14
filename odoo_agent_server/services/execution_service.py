@@ -333,7 +333,7 @@ class ExecutionService:
         elif verification.get("ready") and phase != "done":
             next_call = {"tool": "execution_publish", "arguments": {"workspace_id": workspace_id,
                          "message": record["request"]["task_description"][:2000],
-                         "push": record.get("completion_target") != "commit",
+                         "push": False,
                          "request_id": f"publish-{workspace_id[:8]}-{verification['tree'][:16]}-{(record.get('remote_base_sha') or '')[:8]}"}}
         if phase == "sync_required":
             next_call = {"tool": "execution_workspace_sync", "arguments": {"workspace_id": workspace_id, "request_id": f"sync-{workspace_id[:8]}-{os.urandom(6).hex()}"}}

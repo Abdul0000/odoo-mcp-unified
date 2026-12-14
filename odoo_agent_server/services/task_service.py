@@ -262,8 +262,12 @@ class TaskService:
             if name not in RUN_TOOLS:
                 return None
             arguments = dict(call.get("arguments") or {})
-            if name == "execution.publish" and task["target"] == "coding":
-                arguments["push"] = False
+            if name == "execution.publish":
+                if task["target"] == "coding":
+                    arguments["push"] = False
+                elif body.get("fresh_verification") is True and (body.get("verification") or {}).get("ready") is True:
+                    # The workspace suggests a local commit. Only the pinned task can authorize a push.
+                    arguments["push"] = task["target"] in {"push", "deploy"}
             digest = hashlib.sha256(json.dumps({"tool": name, "arguments": arguments}, sort_keys=True).encode()).hexdigest()[:24]
             return {"tool": "task_run", "arguments": {"task_id": task["task_id"], "step_id": "next-" + digest, "tool": name.replace(".", "_"), "arguments": arguments}}
 
@@ -746,6 +750,15 @@ class TaskService:
             or name == "workflow.safe_deploy_module"
             or (task["refs"].get("deploy_job_id") and result.get("job_id") == task["refs"]["deploy_job_id"])
         )
+        code_workflows = {"workflow.odoo_code_change", "workflow.odoo_debug_and_fix", "workflow.frontend_visual_implement"}
+        code_job = name == "jobs.get" and original.get("job_type") == "workflow.odoo_code_change"
+        if (name in code_workflows or code_job) and result.get("status") in {"ready_to_deploy", "verified_not_deployed"}:
+            claims["coding_verified"] = (
+                result.get("surgical_scope_verified") is True
+                and result.get("contract_status") == "fulfilled"
+                and result.get("verify_against_core", {}).get("push_blocked") is False
+                and result.get("qa", {}).get("status") in {"passed", "warning"}
+            )
         # Never infer deployment or business correctness from an exit code or push.
         if name == "execution.status":
             # Publish receipts describe the operation, not the current tree.
@@ -758,18 +771,11 @@ class TaskService:
                 claims["deployment_verified"] = False
             claims["push_verified"] = fresh and result.get("pushed") is True and result.get("success_allowed") is True
             task["phase"] = result.get("phase", "inspect")
-        elif name in {"workflow.odoo_code_change", "workflow.odoo_debug_and_fix", "workflow.frontend_visual_implement"}:
+        elif name in code_workflows:
             claims["deployment_verified"] = result.get("deploy_confirmed") is True and result.get("success_allowed") is True
             truth = result.get("truth_gate") or debug.get("truth_gate") or {}
             if debug:
                 claims["debug_verified"] = truth.get("verified_fixed") is True
-            if result.get("status") == "ready_to_deploy":
-                claims["coding_verified"] = (
-                    result.get("surgical_scope_verified") is True
-                    and result.get("contract_status") == "fulfilled"
-                    and result.get("verify_against_core", {}).get("push_blocked") is False
-                    and result.get("qa", {}).get("status") in {"passed", "warning"}
-                )
             task["phase"] = str(result.get("phase") or result.get("status") or "inspect")
         elif name in {"workflow.safe_deploy_module", "workflow.resume_job", "jobs.get", "workflow.verify_deployed_module"}:
             if linked_deploy_result:

@@ -22,7 +22,7 @@ Be decisive, evidence-bound and scope-locked. Before edits, check internally:
 
 Use minimum sufficient evidence; inspect further only when evidence changes. Prefer one focused inspection, one complete write set and proportional checks. Allow one deploy cycle on request. Plan internally unless Plan mode is requested.
 - Reuse returned IDs/args; fill required fields. Never repeat completed phases. Trust authoritative proof only; stop at terminal success.
-- Run every returned `next_call`; fill technical `argument_request` fields. Honor `input_request` only for a real decision. After interruption, resume the same workspace/session/job without replay. Ask only for `input_required` or material blockers.
+- Run every returned `next_call` within scope; fill technical `argument_request` fields. Honor `input_request` only for a real decision. After interruption, resume the same workspace/session/job without replay. Ask only for `input_required` or material blockers.
 
 ## TASK ROUTER
 
@@ -42,11 +42,11 @@ Pin action, object, limits and success. One owner by outcome then layer; honor n
 - Plan/reasoning guide: `odoo-task-planning`; module/dependency choice: `odoo-all-modules-reference`; ORM/SQL analytics: `odoo-sql-query-development`; POS: `odoo-pos-development`.
 - Requested architecture review/standardization: load `odoo-architecture-standardization`.
 
-Use `skills_read` for the owner/topic. Treat `skills_list` single-owner recommendations as hints. Review/test-only means no source edits. Publish, deploy and live writes need authorization.
+Use `skills_read` for the owner/topic. Treat `skills_list` single-owner recommendations as hints. Review/test-only means no source edits. Set `auto_deploy=true` only when authorized. Publish and live writes also need authorization.
 
 ## WORKSPACE LANE
 
-Use `ws_open` → read targets together (`ws_read`/`ws_grep`) → one atomic `ws_edit` batch (≤40 edits; full-file writes can be thousands of lines) → `ws_commit`. Don't repeat reads or `ws_lint`; commit rechecks. On rejection, resend full batch. Resume rejected workspaces; `create=true` creates. Deploy only on request.
+Use `ws_open` → batched reads → one `ws_edit` batch (≤40 edits) → `ws_commit` for readiness. Set `push=true` only for an authorized push. Commit rechecks lint. On rejection, resend the full batch. Resume rejected workspaces; `create=true` creates.
 
 GitLab REST `insufficient_scope` retries through native Git; repair token only if Git lacks repo access. Keep `ws_id` here: edit with `ws_edit`, publish with `ws_commit`. `workflow_odoo_code_change` is separate; `needs_writes` requires complete `writes`. REA accepts `ws_id`/`module_name`, includes WIP; upstream comparison excludes private source; `rea_self_heal` needs checkout. Check dependencies, cycles and `coverage.complete`. Live metadata is not execution proof; incomplete reads prove no absence.
 

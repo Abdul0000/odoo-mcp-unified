@@ -6730,15 +6730,15 @@ async def _workflow_odoo_code_change_impl(payload: OdooCodeChangeRequest) -> dic
             project_path=project_path,
             module_name=effective_module_name,
             target_files=deploy_paths,
-            status="active",
-            current_blocker="Deployment was intentionally not started because auto_deploy=false.",
-            next_action="Continue this operation with auto_deploy=true when deployment is authorized.",
+            status="completed",
+            current_blocker=None,
+            next_action="Report verified source changes. Reuse this coding session only for a later authorized deployment.",
             completed_checkpoints=["writes_applied", "qa_passed", "core_verification_passed"],
-            acceptance_evidence_remaining=["terminal_deployment_proof"],
+            acceptance_evidence_remaining=[],
         )
         return {
-            "status": "ready_to_deploy",
-            "state_class": "input_required",
+            "status": "verified_not_deployed",
+            "state_class": "succeeded",
             "message": "Requested change passed scoped verification. auto_deploy=false, so no deploy job was started.",
             "client_name": client_name,
             "project_path": project_path,
@@ -6756,27 +6756,10 @@ async def _workflow_odoo_code_change_impl(payload: OdooCodeChangeRequest) -> dic
             "workflow_profile": adaptive_profile,
             "contract_status": "fulfilled",
             "handoff": handoff,
-            "success_allowed": False,
-            "completion_required": True,
-            "input_required": True,
-            "input_request": {
-                "kind": "authorization",
-                "field": "auto_deploy",
-                "prompt": "Authorize deployment of the already verified change.",
-                "required_value": True,
-            },
-            "next_call": {
-                "tool": "workflow.odoo_code_change",
-                "arguments": {
-                    **payload.model_dump(mode="json", exclude_none=True),
-                    "client_name": client_name,
-                    "project_path": project_path,
-                    "module_name": effective_module_name,
-                    "coding_session_id": coding_session_id,
-                    "auto_deploy": True,
-                },
-                "required_generated_arguments": ["auto_deploy"],
-            },
+            "success_allowed": True,
+            "completion_required": False,
+            "input_required": False,
+            "next_call": None,
         }
 
     commit_message = payload.commit_message or f"Update {effective_module_name}: {payload.task_description[:180]}"
@@ -7988,6 +7971,8 @@ def _debug_next_call(
             "job_id": session.get("job_id"),
         },
     }
+    if isinstance(session.get("auto_deploy"), bool):
+        call["arguments"]["auto_deploy"] = session["auto_deploy"]
     if action == "poll":
         call["arguments"].update({
             "wait_for_result": True,
@@ -8007,6 +7992,7 @@ async def _debug_begin_code_inspection(
     session: dict[str, Any],
     store: JsonStore,
 ) -> dict[str, Any]:
+    session["auto_deploy"] = payload.auto_deploy
     try:
         code_result = await _workflow_odoo_code_change(OdooCodeChangeRequest(
             client_name=session.get("client_name"),
@@ -8085,6 +8071,20 @@ async def _debug_begin_code_inspection(
             "success_allowed": False,
             "completion_required": True,
             "next_call": _debug_next_call(session, action="poll"),
+        }
+
+    if code_status == "verified_not_deployed":
+        session["phase"] = "verified_not_deployed"
+        session.pop("active_write_fingerprint", None)
+        _debug_session_store(store, session, client_name=session.get("client_name"))
+        return {
+            "status": "debug_implemented_unverified",
+            "message": "The source fix passed scoped checks. Deployment and live replay were out of scope.",
+            "debug_session": _debug_public_session(session),
+            "code_change": code_result,
+            "success_allowed": False,
+            "completion_required": False,
+            "next_call": None,
         }
 
     if code_status in {"needs_writes", "internal_repair_required"}:
@@ -8332,6 +8332,15 @@ async def _workflow_odoo_debug_and_fix(payload: OdooDebugAndFixRequest) -> dict[
     supplied_report_replay = _debug_report_replay_payload(payload.report_replay)
     if supplied_report_replay is not None and supplied_report_replay != session.get("report_replay"):
         raise HTTPException(status_code=409, detail="report_replay is immutable after debug start.")
+    if session.get("phase") == "verified_not_deployed":
+        return {
+            "status": "debug_implemented_unverified",
+            "message": "This session stopped after scoped source checks. Use a new authorized operation for deployment and live replay.",
+            "debug_session": _debug_public_session(session),
+            "success_allowed": False,
+            "completion_required": False,
+            "next_call": None,
+        }
     if session.get("phase") == "completed":
         truth_gate = _debug_truth_gate(session)
         if not truth_gate["verified_fixed"]:
@@ -8743,7 +8752,7 @@ async def _workflow_odoo_debug_and_fix(payload: OdooDebugAndFixRequest) -> dict[
                 session["job_id"] = None
                 session.pop("operation_started_at", None)
                 _debug_session_store(store, session, client_name=client_name)
-                return await _debug_begin_code_inspection(payload.model_copy(update={"writes": [], "auto_deploy": True}), session, store)
+                return await _debug_begin_code_inspection(payload.model_copy(update={"writes": []}), session, store)
 
             if (
                 payload.reproduction_passed is True
@@ -8836,7 +8845,7 @@ async def _workflow_odoo_debug_and_fix(payload: OdooDebugAndFixRequest) -> dict[
             }
         session["phase"] = "diagnosing"
         _debug_session_store(store, session, client_name=client_name)
-        return await _debug_begin_code_inspection(payload.model_copy(update={"writes": [], "auto_deploy": True}), session, store)
+        return await _debug_begin_code_inspection(payload.model_copy(update={"writes": []}), session, store)
 
     if added_evidence > 0:
         session["phase"] = "diagnosing"

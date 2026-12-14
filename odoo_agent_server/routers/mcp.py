@@ -160,7 +160,7 @@ def _lift_nested_control(out: dict[str, Any]) -> dict[str, Any]:
         return out
     control_keys = {
         "state_class", "completion_required", "success_allowed", "terminal",
-        "next_call", "input_required", "input_request", "retryable",
+        "next_call", "argument_request", "input_required", "input_request", "retryable",
     }
     nested_lifecycle = str(nested.get("status") or nested.get("job_status") or "").strip().lower()
     if not control_keys.intersection(nested) and nested_lifecycle not in {
@@ -176,7 +176,7 @@ def _lift_nested_control(out: dict[str, Any]) -> dict[str, Any]:
         lifted["status"] = nested_status
     for key in (
         "state_class", "completion_required", "success_allowed", "terminal",
-        "next_call", "input_required", "input_request", "retryable",
+        "next_call", "argument_request", "input_required", "input_request", "retryable",
         "retry_after_seconds", "poll_after_seconds", "job_id",
     ):
         if key in nested:
@@ -502,6 +502,9 @@ def _normalize_remote_structured(value: Any, tool_name: str) -> dict[str, Any]:
         return out
 
     normalized = normalize(value)
+    if isinstance(normalized, dict) and isinstance(value, dict) and isinstance(value.get("argument_request"), dict):
+        # A technical continuation must remain callable even when result evidence is abbreviated.
+        normalized["argument_request"] = value["argument_request"]
     if truncated_any and isinstance(normalized, dict):
         artifact = store.create_artifact("structured", tool_name, value)
         normalized["truncated"] = True
@@ -517,7 +520,7 @@ def _normalize_remote_structured(value: Any, tool_name: str) -> dict[str, Any]:
     compact_keys = {
         "schema_version", "status", "state_class", "outcome", "phase", "job_id", "operation_id", "terminal",
         "completion_required", "success_allowed", "next_call", "input_required",
-        "input_request", "resume_call", "error", "error_code", "retryable", "deploy_confirmed",
+        "input_request", "argument_request", "resume_call", "error", "error_code", "retryable", "deploy_confirmed",
         "resume_token", "resume_token_expires_at", "resume_token_available", "resume_next_call",
         "reproduction_passed", "expected_result_verified", "claim_status", "truth_gate",
     }
@@ -528,15 +531,25 @@ def _normalize_remote_structured(value: Any, tool_name: str) -> dict[str, Any]:
         "artifact": artifact,
         "details_ref": artifact,
         "details_next_call": _artifact_next_call(artifact),
-        "next_action": "Use details_next_call for exact output; preserve next_call for workflow continuation.",
+        "next_action": "Use argument_request or next_call to continue; details_next_call reads exact output.",
     })
     return compact
 
 
-def _arguments_for_profile(tool_name: str, arguments: dict[str, Any], profile: str | None) -> dict[str, Any]:
-    adjusted = dict(arguments)
+_MCP_WRITE_DEFAULTS = {
+    "workflow.odoo_code_change": {"auto_deploy": False},
+    "workflow.odoo_debug_and_fix": {"auto_deploy": False},
+    "workflow.frontend_visual_implement": {"auto_deploy": False},
+    "ws.commit": {"push": False, "deploy_after_push": False},
+    "execution.publish": {"push": False},
+}
+_REMOTE_PROFILES = {"provider", "claude", "chatgpt", "grok", "qwen", "execution", "task", "read"}
 
-    if tool_name == "workflow.odoo_code_change" and profile in {"provider", "claude", "chatgpt", "grok", "qwen"}:
+
+def _arguments_for_profile(tool_name: str, arguments: dict[str, Any], profile: str | None) -> dict[str, Any]:
+    adjusted = {**_MCP_WRITE_DEFAULTS.get(tool_name, {}), **arguments} if profile in _REMOTE_PROFILES else dict(arguments)
+
+    if tool_name == "workflow.odoo_code_change" and profile in _REMOTE_PROFILES:
         # The composite workflow performs repository, QA, and deployment I/O and
         # must not hold one provider HTTP request open. The server persists the
         # operation before returning, so a transport retry reuses the same job.
@@ -747,6 +760,13 @@ _CHATGPT_QUICK_WAIT_TOOLS = {
 
 
 _PROVIDER_COMPACT_TOOL_DESCRIPTIONS = {
+    "skills.list": "List skill owners. Pass task_description for one recommendation, or null if ambiguous.",
+    "skills.read": "Load exact Markdown for a skill name, alias, or owner/topic. Load topics only as needed.",
+    "workflow.agent_instructions": "After client validation, read the shared prompt and provider_flow for the selected client.",
+    "workflow.module_test": "Run addon verification without editing or deploying. Live checks require a test client. Poll next_call.",
+    "workflow.resume_job": "Resume safe deploy or start_session from its last checkpoint. Prefer its exact job_id.",
+    "ws.symbol": "Check a model or field in workspace and same-series Odoo source. Returns type, owner and source.",
+    "ws.edit": "Batch up to 40 file edits. Replace uses search+replace; write/append uses content; delete uses path. Atomic lint and auto-wiring.",
     "odoo.query": "Read any model via model/domain/fields; optional query text supports simple lists. Use structured parameters for filters.",
     "odoo.search_read": "Read model/domain/fields with paging, order and context under the selected client's access rules.",
     "odoo.read_group": "Aggregate fields by groupby with a domain under the selected client's access rules.",
@@ -756,14 +776,14 @@ _PROVIDER_COMPACT_TOOL_DESCRIPTIONS = {
     "ws.status": "Read unpublished files, WIP/client/default branches and provider links.",
     "ws.scaffold": "Generate Odoo module skeleton in the workspace; inspect/edit before commit.",
     "ws.extend": "Add Odoo fields/methods/views in workspace; lint before commit.",
-    "ws.commit": "Lint and push workspace. Concurrent edits use three-way merge; overlaps block. Proof covers file lint only; use execution tools for runtime tests.",
+    "ws.commit": "Lint/readiness only by default. Set push=true only for an authorized push, and deploy_after_push=true only for an authorized deploy. Lint is not runtime proof.",
     'execution.status': 'Poll operation_id or worker capabilities.',
     'execution.workspace_open': 'Open isolated task from fresh remote code; poll workspace_status.',
     'execution.workspace_sync': 'Merge latest remote without losing edits; poll operation_id. Resolve conflicts with expected_remote_sha/resolutions. Rerun tests.',
     'execution.task_plan': 'Declare checks and required layers; proof binds to current tree/runtime.',
     'execution.workspace_status': 'Full verifies source; progress grants no proof.',
     'execution.files': 'Read/edit task files with expected_sha256; supports batches.',
-    'execution.publish': 'Queue verified commit/push; poll operation_id. push=false commits only. Remote changes require sync and fresh tests.',
+    "execution.publish": "Queue verified local commit; poll operation_id. Set push=true only for authorized publication. Remote changes require sync and fresh tests.",
     'execution.process_start': 'Queue container command; no network or host credentials.',
     'execution.process_poll': 'Read bounded command output and exit status.',
     'execution.process_input': 'Send bounded stdin; eof closes input.',
@@ -782,15 +802,13 @@ _PROVIDER_COMPACT_TOOL_DESCRIPTIONS = {
         "Select Odoo client; validate=true checks checkout, Git, SSH, shell and addons. Slow checks return job_id. No writes before validation passes."
     ),
     "workflow.odoo_code_change": (
-        "Implement or repair addon; resolves checkout, applies writes, runs QA/core checks and safe deploy. For needs_writes, preserve coding_session_id/workspace_session_id and supply writes."
+        "Inspect, edit and verify an addon. Deploy only with authorized auto_deploy=true. For needs_writes preserve returned IDs; use relative_path with content or search+replace (delete has no content)."
     ),
     "workflow.resume_continuation": (
-        "Resume an interrupted code-change after an ephemeral Render restart. Pass the latest signed resume_token "
-        "returned by workflow_odoo_code_change or jobs_get. It restores the bounded task contract and revalidates "
-        "current checkout, source, target, QA, and deploy gates before any mutation."
+        "Resume interrupted code changes with the latest signed resume_token. Revalidates checkout, target, QA and deploy gates before writes."
     ),
     "workflow.odoo_debug_and_fix": (
-        "Source-first Odoo debugger. Preserve IDs and returned calls; claim fixed only when truth_gate.verified_fixed=true."
+        "Debug runtime failures. Preserve IDs and returned calls. Set auto_deploy=true only when authorized. Claim fixed only when truth_gate.verified_fixed=true."
     ),
     "workflow.module_analyze": (
         "Read-only addon architecture analysis with bounded source evidence and optional live checks."
@@ -811,7 +829,7 @@ _PROVIDER_COMPACT_TOOL_DESCRIPTIONS = {
         "Guarded Odoo module install/upgrade job. Repair source only from a concrete traceback or dependency error; uninstallable registry state alone is not permission to edit code."
     ),
     "workflow.frontend_visual_implement": (
-        "Odoo UI/website/POS visual workflow with deterministic asset writes and safe deploy. Use create_module=true only for a standalone root addon; otherwise modify the validated custom addon without editing Odoo core."
+        "Odoo UI/website/POS asset changes without editing Odoo core. Deploy only with authorized auto_deploy=true. Use create_module=true only for a standalone root addon; otherwise edit the owning custom addon."
     ),
 }
 
@@ -964,6 +982,7 @@ def _remote_compatible_schema(schema: dict[str, Any]) -> dict[str, Any]:
                     key: {"type": "string"} for key in ("intent", "design", "incident_id")
                 }, "required": ["intent", "design"]}
             if definition_name in {
+                "OdooCodeFileChange",
                 "OdooDebugRecordAssertion",
                 "OdooDebugReportReplay",
                 "OdooDebugRuntimeReplay",
@@ -1017,15 +1036,22 @@ _claude_schema = _remote_compatible_schema
 def _tool_to_mcp(tool, profile: str | None = None) -> dict[str, Any]:
     title = getattr(tool, "title", None) or _humanize_tool_name(tool.name)
     output_schema = tool_output_schema(tool.name)
-    if profile in {"provider", "claude", "chatgpt", "grok", "qwen", "execution", "task", "read"}:
+    if profile in _REMOTE_PROFILES:
         # Some remote-MCP builds are strict and can fail while
         # validating the initial tool list. For ChatGPT, keep initialize/tools/list
         # anonymous but mark every tool call as OAuth-protected so the client can
         # link/authenticate at call time instead of failing the connector handshake.
+        input_schema = _remote_compatible_schema(tool_input_schema(tool.name))
+        defaults = _MCP_WRITE_DEFAULTS.get(tool.name, {})
+        if tool.name == "workflow.odoo_code_change":
+            defaults = {**defaults, "wait_for_result": False}
+        for field, default in defaults.items():
+            if field in input_schema["properties"]:
+                input_schema["properties"][field]["default"] = default
         item = {
             "name": _mcp_safe_tool_name(tool.name),
             "description": _provider_tool_description(tool),
-            "inputSchema": _remote_compatible_schema(tool_input_schema(tool.name)),
+            "inputSchema": input_schema,
             "annotations": {
                 "readOnlyHint": bool(tool.read_only),
                 "destructiveHint": bool(tool.destructive or tool.requires_approval),
