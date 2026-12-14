@@ -1045,8 +1045,8 @@ def _tool_to_mcp(tool, profile: str | None = None) -> dict[str, Any]:
                     "next_call": {"type": ["object", "null"]},
                     "input_request": {"type": ["object", "null"]},
                 },
+                # JSON Schema allows additional properties by default.
                 "required": list(_CONTROL_REQUIRED_FIELDS),
-                "additionalProperties": True,
             }
             preserve = {
                 "workflow.odoo_code_change": {"handoff", "coding_session", "coding_workspace", "inspection_artifact", "write_generation"},
