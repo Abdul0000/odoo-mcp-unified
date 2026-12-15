@@ -55,7 +55,7 @@ class ClientGateService:
                 "mode": "legacy_env",
                 "summary": "No ODOO_CLIENTS entries configured; using legacy single-client environment fallback.",
                 "clients": [],
-                "next_call": {"tool": "workflow.agent_instructions", "arguments": {}},
+                "next_call": None,
             }
 
         if not client_name:
@@ -77,13 +77,13 @@ class ClientGateService:
                         else "Single client found. Run client.check with validate=true to validate before coding/deploying."
                     ),
                     "validation": existing,
-                    "next_call": {"tool": "workflow.agent_instructions", "arguments": {}} if existing.get("validated") else None,
+                    "next_call": None,
                 }
             return {
                 "ok": False,
                 "requires_client_selection": True,
                 "requires_validation": True,
-                "summary": "Multiple clients configured. Ask the user which client_name to use, then run client.check(client_name=..., validate=true).",
+                "summary": "Multiple clients configured. Select client_name, then check its cached readiness if the requested tool requires validation.",
                 "message": "Multiple clients configured. Please select client_name before continuing.",
                 "clients": public_clients,
                 "available_client_names": names,
@@ -105,7 +105,7 @@ class ClientGateService:
             "client": resolved.public,
             "summary": "Client is validated." if existing.get("validated") else "Client selected but not validated. Run client.check(validate=true).",
             "validation": existing,
-            "next_call": {"tool": "workflow.agent_instructions", "arguments": {}} if existing.get("validated") else None,
+            "next_call": None,
         }
 
     def validation_state(self, client_name: str | None) -> dict[str, Any]:
@@ -403,7 +403,7 @@ class ClientGateService:
                     "summary": "Client already validated.",
                     "checks": existing.get("checks", {}),
                     "validation_log": existing.get("validation_log", []),
-                    "next_call": {"tool": "workflow.agent_instructions", "arguments": {}},
+                    "next_call": None,
                 }
 
         self.resolver.apply_odoo_env(resolved)
@@ -608,7 +608,7 @@ class ClientGateService:
             "deploy_blocker": None if deploy_ready else ("Odoo.sh SSH is required for safe deploy/source verification/module upgrade." if coding_ready else None),
             "checks": checks,
             "validation_log": log[-30:],
-            "next_call": {"tool": "workflow.agent_instructions", "arguments": {}} if coding_ready else None,
+            "next_call": None,
         }
 
     def _config_errors(self, client: ResolvedClient) -> list[str]:

@@ -762,7 +762,7 @@ _CHATGPT_QUICK_WAIT_TOOLS = {
 _PROVIDER_COMPACT_TOOL_DESCRIPTIONS = {
     "skills.list": "List skill owners. Pass task_description for one recommendation, or null if ambiguous.",
     "skills.read": "Load exact Markdown for a skill name, alias, or owner/topic. Load topics only as needed.",
-    "workflow.agent_instructions": "After client validation, read the shared prompt and provider_flow for the selected client.",
+    "workflow.agent_instructions": "Load shared instructions and provider routing if needed. Reuse them from context.",
     "workflow.module_test": "Run addon verification without editing or deploying. Live checks require a test client. Poll next_call.",
     "workflow.resume_job": "Resume safe deploy or start_session from its last checkpoint. Prefer its exact job_id.",
     "ws.symbol": "Check a model or field in workspace and same-series Odoo source. Returns type, owner and source.",
@@ -1175,7 +1175,7 @@ async def _handle_shell(
                 },
                 "serverInfo": {"name": "odoo-mcp-agent-connector", "version": SERVICE_VERSION},
                 "instructions": load_client_check_system_prompt() + (
-                    "\nTask profile: after client validation, call task_open then task_run(task_id). "
+                    "\nTask profile: for new guarded work, validate if needed, then call task_open and task_run(task_id). "
                     "Supply nested inspection/edit/test tools in task_run arguments; use task_resume to reconcile. "
                     "Only explicit deploy tasks may use task_deploy."
                     if request is not None and (request.query_params.get("profile") or request.headers.get("x-mcp-profile") or "").lower() == "task" else ""

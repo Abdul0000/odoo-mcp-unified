@@ -260,8 +260,8 @@ async def _read_resource(ctx: ServerRequestContext, params: ReadResourceRequestP
 server = Server(
     "odoo-mcp-agent-connector", version=SERVICE_VERSION,
     instructions=load_client_check_system_prompt() + (
-        "\nFor focused coding use profile=task: after client validation call task_open, "
-        "then task_run; reconcile pending work with task_resume. "
+        "\nFor tracked work on profile=task, validate if needed, then use task_open and task_run. "
+        "Reconcile pending work with task_resume. "
         "Only explicit deployment requests may use task_deploy."
     ),
     on_list_tools=_list_tools, on_call_tool=_call_tool,

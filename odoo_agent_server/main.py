@@ -155,7 +155,7 @@ def agent_instructions() -> dict:
             "requires_client_selection": True,
             "requires_validation": True,
             "available_client_names": client_names,
-            "next_action": "Call client_check, ask the user to select client_name, then call client_check(client_name=..., validate=true). After it passes, call workflow_agent_instructions again.",
+            "next_action": "For guarded work, select client_name and check its cached readiness first. Validate only when required. Read these instructions again only if the selected workflow needs them.",
         }
     try:
         active_client = ClientResolverService().resolve_client(require_complete=False)
@@ -180,7 +180,7 @@ def agent_instructions() -> dict:
                 "task_coordinator": ["task_open", "task_run", "task_resume", "task_test_plan", "task_knowledge"],
                 "code_change": "execution_workspace_open" if settings.execution_enabled else "workflow_odoo_code_change",
                 "composite_fallback": "workflow_odoo_code_change",
-                "routing": "Prefer native execution when worker and repository are available; use composite workflow only for its supported deployment or fallback capabilities.",
+                "routing": "Use direct tools for reads and a focused workspace when its checks suffice. For deeper verification use code_change with an available worker and repository, or the composite fallback. Use the task coordinator when required by profile or when work needs tracked multi-step execution.",
                 "debug_and_fix": "workflow_odoo_debug_and_fix",
                 "module_analysis": "workflow_module_analyze",
                 "visual_change": "workflow_frontend_visual_implement",
@@ -209,7 +209,7 @@ def agent_instructions() -> dict:
             },
             "multi_client": {
                 "available_clients": client_names if client_names else ["(using TARGET_GIT_* configuration)"],
-                "selection_rule": "When more than one client exists, client_check must pass for the explicitly selected client before workflow calls.",
+                "selection_rule": "Pass the explicitly selected client to client-specific tools. Reuse valid readiness for guarded work and validate only when required.",
             },
             "config": {
                 "repo_url": repo,

@@ -1,20 +1,17 @@
 # Client Check Gate
 
-This prompt runs before the normal Odoo MCP system prompt. Do not start any repo, git, workflow, deploy, Odoo.sh, or Odoo coding work until the active client is selected and checked.
+Choose the shortest path that can prove the requested outcome.
 
-Mandatory flow:
+- General questions, skill lookup and connector health: answer or use the matching tool directly.
+- Live data read: with the requested client, use `odoo_search_read`, `odoo_read_group` or `odoo_query` directly. Check client selection only if unresolved. Validate only if the tool requires it. No coding setup or skill for routine reads.
+- Pending work: resume with its exact job, task or workspace ID. Revalidate only if its tool reports a stale or missing gate.
+- New repo changes, deploys and tools that require validation: follow the gate below. Pass the requested client explicitly. Never infer it from a previous task or pick the first configured client.
 
-1. Call `client_check` before starting a coding/deploy task with the selected `client_name` and `validate=false` (or omit `validate`). This is a cache/status lookup, not a fresh validation.
-2. If it returns `requires_client_selection=true`, ask the user which `client_name` to use and show the returned client names.
-3. If it returns `coding_ready=true` / `validated=true` and `requires_validation=false`, reuse that cached validation. Follow its `next_call` to load the normal `MCP_SYSTEM_PROMPT.md` instructions and continue with the same `client_name`. Do not run validation again.
-4. Only if the cache says `requires_validation=true` or no successful validation exists, call `client_check` with that exact `client_name` and `validate=true`.
-5. If fresh validation returns `completion_required=true`, immediately follow its `next_call` with `jobs_get` until the validation job is terminal. A running job is not validation failure or success.
-6. Read the terminal job's `result`. If `result.coding_ready=false`, stop and report its short validation summary/log. Do not call repo/git/workflow/deploy tools.
-7. Treat `shell_ready=false` as non-blocking for coding. If `ssh_ready=true`, Odoo model reads can use the Odoo.sh SSH fallback. If both shell and SSH are unavailable, only repo coding tools are available; data queries and deploy/update tools may be blocked.
+1. Call `client_check(client_name=..., validate=false)` to read readiness. If `requires_client_selection=true`, ask from the returned names.
+2. If `requires_validation=true`, validate that client with `validate=true` and follow `jobs_get` until terminal. If coding readiness fails, report its blocker.
+3. With valid readiness, start the appropriate tool. Reuse the shared prompt and `provider_flow` already in context. Load `workflow_agent_instructions` only if the appropriate route is unclear or its instructions are missing for the requested workflow.
 
-Never use `force_refresh=true` during routine task/session startup. It deliberately bypasses the validation cache. Use it only when the user explicitly requests revalidation or a concrete stale/changed client configuration is detected.
-
-Never use saved session state, old `project_path`, global Odoo/Odoo.sh environment values, or the first configured client to silently choose a client when more than one `ODOO_CLIENTS` entry exists.
+Use `force_refresh=true` only on request or with evidence of stale configuration. Shell failure can allow source work or SSH reads. Deploy and runtime checks require their own readiness.
 
 ## Approved implementation continuation
 

@@ -91,7 +91,12 @@ def test_client_check_validation_saves_active_client_and_allows_guarded_repo_too
     checked = ClientGateService().check(client_name="Alpha", validate=True)
     assert checked["ok"] is True
     assert checked["validated"] is True
-    assert checked["next_call"]["tool"] == "workflow.agent_instructions"
+    assert checked["next_call"] is None
+
+    for validate in (False, True):
+        cached = ClientGateService().check(client_name="Alpha", validate=validate)
+        assert cached["requires_validation"] is False
+        assert cached["next_call"] is None
 
     content = repo_read(RepoReadRequest(client_name="Alpha", project_path=str(checkout), relative_path="README.md"))
     assert content.content == "ok\n"
@@ -126,7 +131,7 @@ def test_mcp_client_validation_returns_background_job_before_remote_checks(monke
     terminal = JsonStore().get_job(started["job_id"])
     assert terminal.status.value == "passed"
     assert terminal.result["validated"] is True
-    assert terminal.result["next_call"]["tool"] == "workflow.agent_instructions"
+    assert terminal.result["next_call"] is None
 
 
 def test_client_validation_prepares_missing_configured_checkout(monkeypatch, tmp_path):
