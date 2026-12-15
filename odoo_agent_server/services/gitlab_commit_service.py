@@ -371,15 +371,14 @@ class GitLabNativeRepo(GitLabRepo):
                 self._drop_ref(ref)
 
     def tree(self, tree_sha):
-        output = self._run("ls-tree", "-r", "-z", "--full-tree", tree_sha)
+        output = self._run("ls-tree", "-r", "-l", "-z", "--full-tree", tree_sha)
         rows = {}
         for item in output.split("\0"):
             if not item:
                 continue
             metadata, path = item.split("\t", 1)
-            mode, kind, sha = metadata.split()
+            mode, kind, sha, size = metadata.split()
             if kind == "blob":
-                size = self._run("cat-file", "-s", sha).strip()
                 rows[path] = {"sha": sha, "mode": mode, "size": size}
         return rows
 

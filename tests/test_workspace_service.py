@@ -311,6 +311,22 @@ class CommitFlow(unittest.TestCase):
 
 
 class WipPersistence(unittest.TestCase):
+    def test_nested_module_id_survives_restart(self):
+        gh, _, svc, reg = make()
+        gh.push_external("staging", {
+            "addons/nested_mod/__manifest__.py": MANIFEST,
+            "addons/nested_mod/__init__.py": "",
+            "addons/nested_mod/helpers.py": "enabled = False\n",
+        })
+        ws_id = svc.open("Acme", "nested_mod")["ws_id"]
+        svc.edit(ws_id, [{"path": "helpers.py", "search": "False", "replace": "True"}])
+        reg.clear()
+        gh.push_external("staging", {"other/nested_mod/__manifest__.py": MANIFEST})
+
+        result = svc.read(ws_id, ["helpers.py"])
+        self.assertIn("enabled = True", result["files"][0]["text"])
+        self.assertEqual(reg.get(ws_id).root, "addons/nested_mod")
+
     def test_survives_restart(self):
         gh, repo, svc, reg = make()
         ws_id = svc.open("Acme", "my_mod")["ws_id"]

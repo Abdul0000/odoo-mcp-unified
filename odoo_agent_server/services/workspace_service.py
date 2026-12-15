@@ -29,6 +29,7 @@ from pathlib import PurePosixPath
 
 from .three_way_merge import merge_text
 from .source_artifact_policy import artifact_reason
+from .mcp_telemetry import phase_timing
 from . import lint_service as lint
 from . import outline_service, scaffold_service, symbol_service
 from concurrent.futures import ThreadPoolExecutor
@@ -634,17 +635,26 @@ class WorkspaceService:
 
     # ------------------------------------------------------------------ open
     def open(self, client_name: str, module_name: str, *, create: bool = False, fresh: bool = False, branch: str | None = None) -> dict[str, Any]:
+        return self._open(client_name, module_name, create=create, fresh=fresh, branch=branch)
+
+    def _open(self, client_name: str, module_name: str, *, create: bool = False, fresh: bool = False, branch: str | None = None, exact_path: bool = False) -> dict[str, Any]:
         target = self.resolve_client(client_name)
         use_branch = branch or target.branch
         repo = target.repo
-        head = repo.head(use_branch)
-        tree = repo.tree(head["tree"])
+        with phase_timing("workspace.open.git_head"):
+            head = repo.head(use_branch)
+        with phase_timing("workspace.open.git_tree"):
+            tree = repo.tree(head["tree"])
         roots = sorted({p.rsplit("/", 1)[0] if "/" in p else "" for p in tree if p.endswith("/__manifest__.py") or p == "__manifest__.py"})
         by_name: dict[str, list[str]] = {}
         for r in roots:
             by_name.setdefault(os.path.basename(r) or r, []).append(r)
         wanted = module_name.strip()
-        if wanted in by_name:
+        if exact_path:
+            if wanted not in roots and not re.fullmatch(r"[a-z][a-z0-9_]*", wanted):
+                raise WorkspaceError("ws_lost", "workspace module path is no longer on its branch; call ws_open again")
+            root = wanted
+        elif wanted in by_name:
             if len(by_name[wanted]) > 1:
                 raise WorkspaceError("module_ambiguous", f"'{wanted}' exists at several paths", candidates=by_name[wanted])
             root = by_name[wanted][0]
@@ -662,14 +672,17 @@ class WorkspaceService:
         prefix = f"{root}/" if root else ""
         eager = [p for p in tree if p.startswith(prefix) and (p.endswith("/__init__.py") or p == prefix + "__init__.py" or p == prefix + "__manifest__.py") and int(tree[p].get("size", 0)) <= MAX_FILE_BYTES]
         if eager:
-            fetched = repo.blobs_text({p: tree[p]["sha"] for p in eager})
+            with phase_timing("workspace.open.eager_files"):
+                fetched = repo.blobs_text({p: tree[p]["sha"] for p in eager})
             ws.files.update(fetched)
             ws.base_text.update(fetched)
         resumed: dict[str, Any] | None = None
         if fresh:
-            self._drop_wip(ws)
+            with phase_timing("workspace.open.discard_wip"):
+                self._drop_wip(ws)
         else:
-            resumed = self._resume_from_wip(ws)
+            with phase_timing("workspace.open.restore_wip"):
+                resumed = self._resume_from_wip(ws)
         self.registry.put(ws)
         return self._open_summary(ws, resumed, is_new=root not in set(roots))
 
@@ -705,7 +718,7 @@ class WorkspaceService:
             "version": version,
             "file_count": len(index),
             "files": index[:150],
-            "hint": "Use ws_read/ws_grep to inspect, ws_edit for small exact edits (lint runs instantly), ws_commit when lint is clean.",
+            "hint": "Reuse this ws_id for ws_read, ws_grep, ws_edit and ws_commit. Reopen only for a new target or when a tool requests it.",
         }
         if len(index) > 150:
             out["files_truncated"] = len(index) - 150
@@ -719,7 +732,7 @@ class WorkspaceService:
         if ws:
             return ws
         client, module, branch = decode_ws_id(ws_id)
-        self.open(client, module, create=True, branch=branch)
+        self._open(client, module, branch=branch, exact_path=True)
         ws = self.registry.get(ws_id)
         if not ws:
             raise WorkspaceError("ws_lost", "workspace could not be rebuilt; call ws_open again")
@@ -1261,7 +1274,8 @@ class WorkspaceService:
             forbidden = [item for item in forbidden if item["reason"]]
             if forbidden:
                 return {"status": "blocked_source_artifacts", "files": forbidden}
-            findings = self._lint_changed(ws)
+            with phase_timing("workspace.commit.lint"):
+                findings = self._lint_changed(ws)
             errors = [f for f in findings if f["severity"] == "error"]
             if errors and not allow_lint_errors:
                 return {"status": "blocked_by_lint", "errors": len(errors), "findings": errors[:40], "hint": "Fix with ws_edit. Only pass allow_lint_errors=true if the user explicitly wants a known-broken push."}
@@ -1311,14 +1325,20 @@ class WorkspaceService:
                         conflicts.append({"path": bad_lint[0]["path"], "reason": "merged result fails lint after rebasing onto newer upstream commits", "findings": bad_lint[:10]})
                 return changes, conflicts
 
-            outcome = (repo.push_workspace_changes(target_branch, message=message, key=key, build_changes=build, expected_base=expected) if hasattr(repo, "push_workspace_changes") else push_changes(repo, target_branch, message=message, key=key, build_changes=build, expected_base=expected))
+            with phase_timing("workspace.commit.publish"):
+                if hasattr(repo, "push_workspace_changes"):
+                    outcome = repo.push_workspace_changes(target_branch, message=message, key=key, build_changes=build, expected_base=expected)
+                else:
+                    outcome = push_changes(repo, target_branch, message=message, key=key, build_changes=build, expected_base=expected)
             result: dict[str, Any] = {"status": outcome.status, "branch": target_branch, "attempts": outcome.attempts, "api_calls": outcome.api_calls, "verification_scope": "file_lint_only"}
             if outcome.status in {"pushed", "already_pushed", "no_changes"} and outcome.commit:
                 result.update({"commit": outcome.commit, "commit_short": outcome.commit[:12], "rebased_onto_newer_head": outcome.rebased})
-                self._after_push(ws, target_branch, outcome)
+                with phase_timing("workspace.commit.refresh"):
+                    self._after_push(ws, target_branch, outcome)
                 result["published"] = True
                 result["urls"] = {"commit": repo.web_url("commit", outcome.commit), "branch": repo.web_url("tree", target_branch)}
-                default = repo.default_branch()
+                with phase_timing("workspace.commit.default_branch"):
+                    default = repo.default_branch()
                 if default and default != target_branch:
                     result["where"] = f"pushed to branch '{target_branch}', NOT the default branch '{default}': open urls.commit to inspect the pushed branch"
                 else:

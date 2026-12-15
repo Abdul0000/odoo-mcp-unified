@@ -47,7 +47,7 @@ Use `skills_read` for missing guidance. Use `skills_list` only for unclear owner
 
 ## WORKSPACE LANE
 
-Use `ws_open` → batched reads → one `ws_edit` batch (≤40 edits) → `ws_commit` for readiness. Set `push=true` only for an authorized push. Commit rechecks lint. On rejection, resend the full batch. Resume rejected workspaces; `create=true` creates.
+Reuse the same `ws_id` for the same client, branch and module. Open only without an ID or if recovery requires it. Batch reads and edits (≤40). `ws_commit` rechecks lint; set `push=true` only when authorized. On rejection, resend the full batch. `create=true` creates.
 
 GitLab REST `insufficient_scope` falls back to Git. Keep `ws_id` in this lane. REA accepts `ws_id`/`module_name` and includes WIP; upstream comparison excludes private source; `rea_self_heal` needs checkout. Check dependencies, cycles and `coverage.complete`. Incomplete reads prove no absence.
 

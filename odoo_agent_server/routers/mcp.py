@@ -772,7 +772,7 @@ _PROVIDER_COMPACT_TOOL_DESCRIPTIONS = {
     "odoo.read_group": "Aggregate fields by groupby with a domain under the selected client's access rules.",
     "odoo.fields_get": "Discover fields, types, relations and storage on a live model.",
     "odoo.list_models": "Discover live technical models by name.",
-    "ws.open": "Open current GitHub/GitLab module; resume saved edits. fresh=true discards WIP.",
+    "ws.open": "Open a GitHub/GitLab module and get ws_id. Reuse that ID across calls. fresh=true discards WIP.",
     "ws.status": "Read unpublished files, WIP/client/default branches and provider links.",
     "ws.scaffold": "Generate Odoo module skeleton in the workspace; inspect/edit before commit.",
     "ws.extend": "Add Odoo fields/methods/views in workspace; lint before commit.",

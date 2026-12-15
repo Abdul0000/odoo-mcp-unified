@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 import json
 import logging
@@ -57,6 +57,21 @@ def phase_event(phase: str, *, origin=None, **ids) -> None:
     span = trace.get_current_span()
     for key, value in safe_ids.items():
         span.set_attribute("odoo." + key, value)
+
+
+@contextmanager
+def phase_timing(phase: str):
+    """Measure server work without emitting progress messages or logging arguments."""
+    context = correlation()
+    if not context:
+        yield
+        return
+    start = time.monotonic()
+    try:
+        yield
+    finally:
+        elapsed_ms = round((time.monotonic() - start) * 1000, 2)
+        logger.info(json.dumps({"event": "operation.timing", **context, "phase": phase, "elapsed_ms": elapsed_ms}))
 
 
 def metrics_snapshot():

@@ -80,6 +80,7 @@ def test_directory_lookup_does_not_fetch_recursive_repository_tree():
 def test_gitlab_native_adapter_reads_and_pushes_without_touching_checkout(tmp_path):
     import subprocess
     from types import SimpleNamespace
+    from unittest.mock import patch
     from odoo_agent_server.services.gitlab_commit_service import GitLabNativeRepo
     from odoo_agent_server.services.github_commit_service import FileChange
 
@@ -93,7 +94,8 @@ def test_gitlab_native_adapter_reads_and_pushes_without_touching_checkout(tmp_pa
     git("config", "user.name", "Test", cwd=checkout)
     git("config", "user.email", "test@example.invalid", cwd=checkout)
     (checkout / "a.py").write_text("old = True\n")
-    git("add", "a.py", cwd=checkout)
+    (checkout / "with spaces.py").write_text("flag = False\n")
+    git("add", "a.py", "with spaces.py", cwd=checkout)
     git("commit", "-m", "initial", cwd=checkout)
     git("branch", "-M", "17-nov-2026-stagging", cwd=checkout)
     git("push", "origin", "17-nov-2026-stagging", cwd=checkout)
@@ -105,7 +107,10 @@ def test_gitlab_native_adapter_reads_and_pushes_without_touching_checkout(tmp_pa
                              authenticated_repo=remote_url)
     repo = GitLabNativeRepo(client, "https://gitlab.invalid", "group/project")
     assert repo.head("17-nov-2026-stagging")["commit"] == initial_head
-    tree = repo.tree(initial_head)
+    with patch.object(repo, "_run", wraps=repo._run) as run:
+        tree = repo.tree(initial_head)
+    assert run.call_count == 1
+    assert tree["with spaces.py"]["size"] == str(len(b"flag = False\n"))
     assert repo.blob_text(tree["a.py"]["sha"]) == "old = True\n"
     pushed = repo.commit_to_branch("17-nov-2026-stagging", [FileChange("a.py", "new = True\n")],
                                    "fix", expected_head=initial_head)
