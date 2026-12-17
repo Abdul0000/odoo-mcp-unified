@@ -350,5 +350,6 @@ class MCPTransportMiddleware:
         # SDK legacy sessions cannot be reused with a different valid token.
         principal = hashlib.sha256((token or "").encode()).hexdigest()
         sdk_scope = {**scope, "path": "/mcp", "raw_path": b"/mcp", "root_path": "",
+                     "mcp_original_path": path,
                      "user": AuthenticatedUser(AccessToken(token=principal, client_id=principal, scopes=[]))}
         await sdk_app(sdk_scope, receive, send)

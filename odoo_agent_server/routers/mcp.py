@@ -954,7 +954,8 @@ def _requested_minimal(request: Request | None) -> bool:
         return False
     # Keep the established /mcp URL and auth while making its default catalog
     # context-efficient. Provider-specific aliases retain their prior catalog.
-    return request.url.path.rstrip("/") == "/mcp"
+    original_path = request.scope.get("mcp_original_path", request.url.path)
+    return original_path.rstrip("/") == "/mcp"
 
 
 def _requested_catalog_profile(request: Request | None, default: str) -> str:
