@@ -707,6 +707,7 @@ _PROVIDER_TOOL_NAMES_MINIMAL = {
     "workflow.module_analyze",
     "workflow.module_install_and_check",
     "workflow.frontend_visual_implement",
+    "approvals.approve",
     "odoo.query",
     "odoo.search_read",
     "odoo.read_group",
@@ -924,10 +925,8 @@ def _is_claude_request(request: Request | None) -> bool:
 
 def _tools_for_profile(profile: str | None = None, *, minimal: bool = False) -> list[Any]:
     tools = list_tools(strict_names=False)
-    # All remote/provider MCP endpoints intentionally expose the same tiny tool
-    # surface.  Full low-level tools remain available through REST /tools for
-    # debugging/admin use, but not to provider agents. A lean subset is available
-    # for clients with a tight planning-context budget.
+    # Keep provider catalogs curated; /mcp defaults to the lean subset while
+    # explicit profiles expose the specialized or full catalog.
     allowed = _PROVIDER_TOOL_NAMES_MINIMAL if minimal else _PROVIDER_TOOL_NAMES
     if profile == "execution":
         allowed = set(EXECUTION_TOOLS) | {"connector.health", "client.check", "workflow.agent_instructions",
@@ -941,7 +940,7 @@ def _tools_for_profile(profile: str | None = None, *, minimal: bool = False) -> 
 
 
 def _requested_minimal(request: Request | None) -> bool:
-    """Return True when the client asked for the lean provider manifest."""
+    """Return True for explicit lean mode or the default /mcp manifest."""
     if request is None:
         return False
     value = (
@@ -949,13 +948,21 @@ def _requested_minimal(request: Request | None) -> bool:
         or request.headers.get("x-mcp-profile")
         or ""
     ).strip().lower()
-    return value in {"minimal", "lean", "claude-minimal", "claude_code_minimal"}
+    if value in {"minimal", "lean", "claude-minimal", "claude_code_minimal"}:
+        return True
+    if value:
+        return False
+    # Keep the established /mcp URL and auth while making its default catalog
+    # context-efficient. Provider-specific aliases retain their prior catalog.
+    return request.url.path.rstrip("/") == "/mcp"
 
 
 def _requested_catalog_profile(request: Request | None, default: str) -> str:
     if request is None:
         return default
     value = (request.query_params.get("profile") or request.headers.get("x-mcp-profile") or "").strip().lower()
+    if value in {"full", "provider"}:
+        return "provider"
     return value if value in {"execution", "task", "read"} else default
 
 

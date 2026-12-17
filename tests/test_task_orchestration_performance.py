@@ -212,7 +212,7 @@ def test_task_manifest_is_smaller_and_keeps_recovery_and_approval_tools():
     client = TestClient(app)
     headers = {"Authorization":"Bearer "+settings.api_token}
     payload = {"jsonrpc":"2.0","id":1,"method":"tools/list"}
-    full = client.post("/mcp", json=payload, headers=headers).json()["result"]["tools"]
+    full = client.post("/mcp?profile=full", json=payload, headers=headers).json()["result"]["tools"]
     task_tools = client.post("/mcp?profile=task", json=payload, headers=headers).json()["result"]["tools"]
     names = {tool["name"] for tool in task_tools}
     assert {"task_open","task_run","task_resume","task_deploy","task_test_plan","client_check","artifacts_read","approvals_approve"} <= names

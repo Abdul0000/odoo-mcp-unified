@@ -551,17 +551,19 @@ keep auto-approval disabled on shared or public deployments.
 
 #### Lean tool manifest for tight contexts
 
-Claude Code loads the whole `tools/list` manifest into its planning context.
-If the default manifest is too large, request the lean subset by adding
-`?profile=minimal` to the MCP URL (or sending `X-MCP-Profile: minimal`):
+The standard `/mcp` endpoint now defaults to the lean provider manifest, which
+keeps the main Odoo workflows, workspace lane, task coordination, polling, and
+read discovery while omitting advanced analysis and lower-level manual tools.
+The existing endpoint and authentication are unchanged. Request the complete
+provider catalog with `?profile=full` (or `X-MCP-Profile: full`). The explicit
+`minimal` alias remains available:
 
 ```text
 https://your-connector.example.com/mcp?profile=minimal
 ```
 
-The lean profile keeps the server-owned composite workflow, the `ws_*`
-workspace lane, polling, skills, artifacts, and live read discovery, and drops
-tools only needed for manual REST/debug use.
+Specialized `read`, `task`, and `execution` profiles remain available on the same
+endpoint when a client needs a narrower catalog for a specific workflow.
 
 ### Live model discovery
 

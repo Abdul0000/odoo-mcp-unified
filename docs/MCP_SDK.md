@@ -45,7 +45,9 @@ use the same selector. Qwen tokens retain their existing validation path.
 remain request-scoped; discovery does not authorize hidden low-level tools.
 The read catalog focuses on Odoo queries, client selection and skill lookup. Use
 the task catalog for durable task coordination and the execution catalog for
-workspace operations. A URL without a profile serves the full provider catalog.
+workspace operations. The main `/mcp` URL defaults to the lean provider catalog
+to reduce tool-definition context; use `/mcp?profile=full` to request the prior
+full catalog. Provider-specific aliases keep their existing default catalog.
 The shared lifecycle response exposes `status`, `success_allowed` and
 `next_call` where applicable. Odoo reads, durable tasks and deployment
 results include `evidence_summary` when supporting evidence is available.

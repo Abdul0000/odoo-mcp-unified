@@ -67,7 +67,7 @@ _PROVIDER_TOOLS = {
 def _mcp_tools_list():
     client = TestClient(app)
     response = client.post(
-        "/mcp",
+        "/mcp?profile=full",
         headers={"Authorization": f"Bearer {settings.api_token}"},
         json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
     )
@@ -84,6 +84,22 @@ def test_provider_mcp_tools_list_exposes_core_read_tools_on_single_mcp_endpoint(
     assert _PROVIDER_TOOLS <= names
     assert len(names) == len(_PROVIDER_TOOLS)
     assert set(provider_tool_names_safe()) == names
+
+
+def test_mcp_defaults_to_lean_catalog_and_full_catalog_stays_available():
+    client = TestClient(app)
+    headers = {"Authorization": f"Bearer {settings.api_token}"}
+    payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    default = client.post("/mcp", headers=headers, json=payload).json()["result"]["tools"]
+    full = client.post("/mcp?profile=full", headers=headers, json=payload).json()["result"]["tools"]
+    default_names = {tool["name"] for tool in default}
+    full_names = {tool["name"] for tool in full}
+
+    assert "workflow_odoo_code_change" in default_names
+    assert "odoo_query" in default_names
+    assert "approvals_approve" in default_names
+    assert "rea_self_heal" not in default_names
+    assert default_names < full_names
 
 
 def test_provider_exposes_all_read_only_rea_analysis_tools():

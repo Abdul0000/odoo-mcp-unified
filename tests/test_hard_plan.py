@@ -177,7 +177,7 @@ def test_mcp_initialize_list_and_call(tmp_path, monkeypatch):
     assert init.status_code == 200
     assert init.json()["result"]["capabilities"]["tools"]
 
-    listed = client.post("/mcp", headers=_auth(), json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+    listed = client.post("/mcp?profile=full", headers=_auth(), json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
     assert listed.status_code == 200
     names = {tool["name"] for tool in listed.json()["result"]["tools"]}
     assert names == {

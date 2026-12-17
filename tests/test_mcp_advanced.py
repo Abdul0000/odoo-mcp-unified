@@ -86,7 +86,7 @@ def test_private_cache_ttls_refresh_with_configuration_and_profiles(monkeypatch)
             assert result["cacheScope"] == "private"
         monkeypatch.setattr(settings, "mcp_cache_ttl_seconds", 0)
         assert rpc(client, "tools/list").json()["result"]["ttlMs"] == 0
-        full = rpc(client, "tools/list").json()["result"]["tools"]
+        full = rpc(client, "tools/list", path="/mcp?profile=full").json()["result"]["tools"]
         task = rpc(client, "tools/list", path="/mcp?profile=task").json()["result"]["tools"]
         assert len(task) < len(full)
 

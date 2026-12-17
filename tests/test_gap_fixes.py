@@ -97,7 +97,7 @@ def test_new_live_discovery_tools_are_advertised_and_dispatched(monkeypatch):
 
 def test_minimal_profile_is_a_strict_smaller_subset():
     client = _client()
-    full = {tool["name"] for tool in _tools(client)}
+    full = {tool["name"] for tool in _tools(client, "?profile=full")}
     minimal = {tool["name"] for tool in _tools(client, "?profile=minimal")}
     assert minimal < full
     assert {"workflow_odoo_code_change", "jobs_get", "odoo_fields_get"} <= minimal

@@ -63,7 +63,7 @@ def test_mcp_initialize_and_core_read_tools_list():
     assert initialized.status_code == 200
     assert initialized.json()["result"]["protocolVersion"]
 
-    response = client.post("/mcp", headers=_auth(), json=_mcp("tools/list", request_id=2))
+    response = client.post("/mcp?profile=full", headers=_auth(), json=_mcp("tools/list", request_id=2))
     assert response.status_code == 200
     tools = response.json()["result"]["tools"]
     assert {tool["name"] for tool in tools} == _PROVIDER_TOOLS
@@ -78,7 +78,7 @@ def test_rest_tools_keep_full_admin_surface_but_mcp_is_curated():
     assert "repo_read" in rest_names
     assert "workflow_safe_deploy_module" in rest_names
 
-    mcp = client.post("/mcp", headers=_auth(), json=_mcp("tools/list"))
+    mcp = client.post("/mcp?profile=full", headers=_auth(), json=_mcp("tools/list"))
     assert mcp.status_code == 200
     mcp_names = {tool["name"] for tool in mcp.json()["result"]["tools"]}
     assert mcp_names == _PROVIDER_TOOLS

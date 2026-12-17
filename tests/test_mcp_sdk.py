@@ -220,7 +220,7 @@ async def test_concurrent_profiles_are_request_scoped(monkeypatch):
                                       json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": modern_meta()}})
                 return r.json()["result"]["tools"]
             task, full, execution, read = await asyncio.gather(
-                catalog("task"), catalog(""), catalog("execution"), catalog("read"),
+                catalog("task"), catalog("full"), catalog("execution"), catalog("read"),
             )
     assert {t["name"] for t in task} == {t["name"] for t in bridge._cached_tools_list("task")}
     assert len(task) < len(execution) < len(full)
